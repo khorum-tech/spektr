@@ -54,6 +54,33 @@ jobs:
       - name: Run haunted-house-tracker tests
         run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
 
+  # Builds the Maven Central publication locally (unsigned, nothing uploaded)
+  # so a broken POM or missing jar shows up here instead of on a release tag.
+  publish-dry-run:
+    name: Maven Central dry run
+    needs: build-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup Java & Gradle
+        uses: violabs/public-cicd/.github/actions/setup-java-gradle@main
+        with:
+          java-version: '21'
+
+      - name: Publish to Maven Local
+        run: ./gradlew :app:publishToMavenLocal --no-daemon --no-configuration-cache
+
+      - name: Check publication files
+        run: |
+          set -euo pipefail
+          VERSION="$(tr -d '[:space:]' < app/VERSION)"
+          DIR="$HOME/.m2/repository/org/khorum/oss/spektr/spektr-app/$VERSION"
+          ls -la "$DIR"
+          for suffix in .jar -sources.jar -javadoc.jar .pom .module; do
+            test -f "$DIR/spektr-app-$VERSION$suffix" || { echo "::error::missing spektr-app-$VERSION$suffix"; exit 1; }
+          done
+
   detekt-check:
     needs: build-check
     uses: violabs/public-cicd/.github/workflows/gradle-detekt.yml@main

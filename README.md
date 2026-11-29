@@ -143,7 +143,7 @@ com.example.endpoints.MyEndpoints
 ### 3. Run the server
 
 ```shell
-java -jar app/build/libs/app.jar --endpoint-jars.dir=./my-jars
+java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
 ```
 
 ## Configuration

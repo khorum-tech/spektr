@@ -1,8 +1,8 @@
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.KotlinJvm
+import com.vanniktech.maven.publish.SourcesJar
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-import org.khorum.oss.plugins.open.publishing.digitalocean.domain.uploadToDigitalOceanSpaces
-import org.khorum.oss.plugins.open.publishing.mavengenerated.domain.mavenGeneratedArtifacts
 import org.khorum.oss.plugins.open.secrets.getPropertyOrEnv
-import kotlin.apply
 
 val spektrVersion: String by rootProject.extra
 
@@ -13,20 +13,11 @@ plugins {
     id("io.spring.dependency-management") version "1.1.7"
     id("org.jetbrains.dokka")
     id("org.jetbrains.dokka-javadoc")
-    id("org.khorum.oss.plugins.open.publishing.maven-generated-artifacts")
-    id("org.khorum.oss.plugins.open.publishing.digital-ocean-spaces")
+    id("com.vanniktech.maven.publish")
     id("com.google.cloud.tools.jib")
 }
 
 version = spektrVersion
-
-// Bridge Dokka v1 task names to v2 for maven-generated-artifacts plugin compatibility
-tasks.register("dokkaJavadoc") {
-    dependsOn("dokkaGeneratePublicationJavadoc")
-}
-tasks.register("dokkaHtml") {
-    dependsOn("dokkaGeneratePublicationHtml")
-}
 
 dependencies {
     implementation("org.khorum.oss.spektr:spektr-dsl:1.0.8")
@@ -67,46 +58,63 @@ compileKotlin.compilerOptions {
 }
 
 
-digitalOceanSpacesPublishing {
-    bucket = "open-reliquary"
-    accessKey = project.getPropertyOrEnv("spaces.key", "DO_SPACES_API_KEY")
-    secretKey = project.getPropertyOrEnv("spaces.secret", "DO_SPACES_SECRET")
-    publishedVersion = version.toString()
-    isPlugin = true
-    dryRun = false
+// Maven Central publishes the plain library jar as the main artifact; the runnable
+// Spring Boot jar keeps a "boot" classifier so the two don't write the same file.
+// The container image (jib below) is still the way to run Spektr.
+tasks.jar {
+    archiveClassifier.set("")
 }
 
-tasks.uploadToDigitalOceanSpaces?.apply {
-    val task: Task = tasks.mavenGeneratedArtifacts ?: throw Exception("mavenGeneratedArtifacts task not found")
-    dependsOn(task)
+tasks.bootJar {
+    archiveClassifier.set("boot")
 }
 
-mavenGeneratedArtifacts {
-    publicationName = "digitalOceanSpaces"  // Must match the name expected by the DO Spaces plugin
-    name = "Spektr App"
-    description = """
-            An application for mocking out APIs.
-        """
-    websiteUrl = "https://github.com/khorum-oss/spektr/tree/main/app"
+mavenPublishing {
+    configure(
+        KotlinJvm(
+            javadocJar = JavadocJar.Dokka("dokkaGeneratePublicationJavadoc"),
+            sourcesJar = SourcesJar.Sources(),
+        )
+    )
 
-    licenses {
-        license {
-            name = "MIT License"
-            url = "https://opensource.org/license/mit"
-        }
+    coordinates("org.khorum.oss.spektr", "spektr-app", spektrVersion)
+
+    // Upload, wait for Central Portal validation, then release. Needs the
+    // mavenCentralUsername / mavenCentralPassword Gradle properties (Portal user token).
+    publishToMavenCentral(automaticRelease = true)
+
+    // Central requires signatures. Sign only when a key is supplied (CI passes it as
+    // ORG_GRADLE_PROJECT_signingInMemoryKey), so publishToMavenLocal works without one.
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) {
+        signAllPublications()
     }
 
-    developers {
-        developer {
-            id = "khorum-oss"
-            name = "Khorum OSS Team"
-            email = "khorum.oss@gmail.com"
-            organization = "Khorum OSS"
-        }
-    }
+    pom {
+        name.set("Spektr App")
+        description.set("An application for mocking out APIs.")
+        url.set("https://github.com/khorum-tech/spektr")
 
-    scm {
-        connection.set("https://github.com/khorum-oss/spektr.git")
+        licenses {
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/license/mit")
+            }
+        }
+
+        developers {
+            developer {
+                id.set("khorum-tech")
+                name.set("Khorum")
+                organization.set("Khorum")
+                organizationUrl.set("https://github.com/khorum-tech")
+            }
+        }
+
+        scm {
+            url.set("https://github.com/khorum-tech/spektr")
+            connection.set("scm:git:https://github.com/khorum-tech/spektr.git")
+            developerConnection.set("scm:git:ssh://git@github.com/khorum-tech/spektr.git")
+        }
     }
 }
 

@@ -16,6 +16,7 @@
          <trust group="^com[.]soywiz($|([.].*))" regex="true"/>
          <trust group="^com[.]squareup($|([.].*))" regex="true"/>
          <trust group="^com[.]sun($|([.].*))" regex="true"/>
+         <trust group="^com[.]vanniktech($|([.].*))" regex="true"/>
          <trust group="^com[.]vaadin($|([.].*))" regex="true"/>
          <trust group="^commons-codec($|([.].*))" regex="true"/>
          <trust group="^commons-io($|([.].*))" regex="true"/>
