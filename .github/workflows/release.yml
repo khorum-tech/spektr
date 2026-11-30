@@ -3,8 +3,10 @@ run-name: Release ${{ github.ref_name }} by ${{ github.actor }}
 
 # Push a tag like v1.1.0 (from the GitHub UI or `git tag v1.1.0 && git push origin v1.1.0`).
 # The tag must match app/VERSION and point at a commit on main. Every check has to pass
-# before anything is published. After a successful release, app/VERSION on main is
-# bumped to the next minor version (1.1.0 -> 1.2.0).
+# before anything is published. spektr-app goes to Maven Central (skipped with a warning until
+# the Central secrets exist), the Docker image is pushed, a GitHub release is created, and
+# app/VERSION on main is bumped to the next minor version (1.1.0 -> 1.2.0).
+# The shared steps live in khorum-tech/public-cicd.
 on:
   push:
     tags:
@@ -16,49 +18,20 @@ concurrency:
 
 jobs:
   verify-tag:
-    name: Verify tag
-    runs-on: ubuntu-latest
-    outputs:
-      version: ${{ steps.check.outputs.version }}
-    steps:
-      - name: Checkout tag
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Check tag against app/VERSION and main
-        id: check
-        env:
-          TAG: ${{ github.ref_name }}
-        run: |
-          set -euo pipefail
-          if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "::error::Release tags must look like v1.2.3 (got '$TAG')."
-            exit 1
-          fi
-          VERSION="${TAG#v}"
-          FILE_VERSION="$(tr -d '[:space:]' < app/VERSION)"
-          if [ "$VERSION" != "$FILE_VERSION" ]; then
-            echo "::error::Tag $TAG does not match app/VERSION ($FILE_VERSION) at the tagged commit. Tag v$FILE_VERSION instead."
-            exit 1
-          fi
-          git fetch --no-tags origin main
-          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/main; then
-            echo "::error::Tag $TAG points at a commit that is not on main."
-            exit 1
-          fi
-          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+    uses: khorum-tech/public-cicd/.github/workflows/release-verify-tag.yml@main
+    with:
+      version-file: app/VERSION
 
   build-check:
     needs: verify-tag
-    uses: violabs/public-cicd/.github/workflows/gradle-build.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@main
     with:
       java-version: '21'
       build-tasks: 'classes testClasses'
 
   test-app:
     needs: build-check
-    uses: violabs/public-cicd/.github/workflows/gradle-unit-tests.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@main
     permissions:
       contents: read
       pull-requests: write
@@ -73,10 +46,10 @@ jobs:
     needs: build-check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@cf277c60eb25467037889841efdb72551f06f6c3 # v4.9.1
         with:
           java-version: '21'
           distribution: 'temurin'
@@ -95,42 +68,36 @@ jobs:
 
   detekt-check:
     needs: build-check
-    uses: violabs/public-cicd/.github/workflows/gradle-detekt.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@main
     with:
       java-version: '21'
 
   publish:
-    name: Publish
     needs: [ verify-tag, build-check, test-app, test-examples, detekt-check ]
+    permissions:
+      contents: read
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@main
+    with:
+      mode: release
+      module: ':app'
+      version-file: app/VERSION
+    secrets: inherit
+
+  # Runs even when Maven Central was skipped, so a tag still ships the Docker image.
+  docker:
+    name: Build & push Docker image (multi-arch)
+    needs: [ verify-tag, publish ]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     steps:
       - name: Checkout tag
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
 
       - name: Setup Java & Gradle
-        uses: violabs/public-cicd/.github/actions/setup-java-gradle@main
+        uses: khorum-tech/public-cicd/.github/actions/setup-java-gradle@main
         with:
           java-version: '21'
-
-      # Skips with a warning until the Central Portal token is in the repo or org secrets,
-      # so a tag still ships the Docker image before Central is set up.
-      - name: Publish to Maven Central
-        env:
-          ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
-          ORG_GRADLE_PROJECT_mavenCentralPassword: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
-          ORG_GRADLE_PROJECT_signingInMemoryKey: ${{ secrets.GPG_SIGNING_KEY }}
-          ORG_GRADLE_PROJECT_signingInMemoryKeyPassword: ${{ secrets.GPG_SIGNING_PASSWORD }}
-        run: |
-          set -euo pipefail
-          if [ -z "${ORG_GRADLE_PROJECT_mavenCentralUsername}" ] || [ -z "${ORG_GRADLE_PROJECT_mavenCentralPassword}" ]; then
-            echo "::warning::MAVEN_CENTRAL_USERNAME / MAVEN_CENTRAL_PASSWORD are not set; skipping the Maven Central publish."
-            exit 0
-          fi
-          if [ -z "${ORG_GRADLE_PROJECT_signingInMemoryKey}" ]; then
-            echo "::error::GPG_SIGNING_KEY is not set; Maven Central refuses unsigned artifacts."
-            exit 1
-          fi
-          ./gradlew :app:publishAndReleaseToMavenCentral --no-daemon --no-configuration-cache
 
       - name: Build & push Docker image (multi-arch)
         run: ./gradlew :app:jib --no-daemon
@@ -139,77 +106,34 @@ jobs:
           DOCKER_REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
 
   github-release:
-    name: GitHub release
-    needs: [ verify-tag, publish ]
-    runs-on: ubuntu-latest
+    needs: [ verify-tag, publish, docker ]
     permissions:
       contents: write
-    steps:
-      - name: Checkout tag
-        uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: Create GitHub release
-        env:
-          TAG: ${{ github.ref_name }}
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          if gh release view "$TAG" > /dev/null 2>&1; then
-            echo "Release $TAG already exists (created in the GitHub UI); leaving it as is."
-            exit 0
-          fi
-          PREV_TAG=$(git tag --list 'v*' --sort=-v:refname | grep -vx "$TAG" | head -n 1 || true)
-          if [ -n "$PREV_TAG" ]; then
-            NOTES=$(git log "${PREV_TAG}..${TAG}" --pretty=format:"- %s" --no-merges)
-          else
-            NOTES=$(git log "$TAG" --pretty=format:"- %s" --no-merges -20)
-          fi
-          gh release create "$TAG" --verify-tag --title "$TAG" --notes "${NOTES}"
+    uses: khorum-tech/public-cicd/.github/workflows/github-release.yml@main
+    with:
+      extra-notes: ${{ needs.publish.outputs.maven-central == 'skipped' && 'Not published to Maven Central (secrets not set up yet).' || '' }}
 
   bump-version:
-    name: Bump to next minor version
-    needs: [ verify-tag, publish ]
-    runs-on: ubuntu-latest
+    needs: [ verify-tag, publish, docker ]
     permissions:
       contents: write
-    steps:
-      - name: Checkout main
-        uses: actions/checkout@v4
-        with:
-          ref: main
-
-      - name: Bump app/VERSION on main
-        env:
-          RELEASED: ${{ needs.verify-tag.outputs.version }}
-        run: |
-          set -euo pipefail
-          CURRENT="$(tr -d '[:space:]' < app/VERSION)"
-          if [ "$CURRENT" != "$RELEASED" ]; then
-            echo "::warning::app/VERSION on main is $CURRENT, not the released $RELEASED; leaving it alone."
-            exit 0
-          fi
-          IFS='.' read -r MAJOR MINOR PATCH <<< "$RELEASED"
-          NEXT="${MAJOR}.$((MINOR + 1)).0"
-          echo "$NEXT" > app/VERSION
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add app/VERSION
-          git commit -m "chore: bump version to ${NEXT} [skip ci]"
-          git push origin HEAD:main
-          echo "Bumped app/VERSION from $RELEASED to $NEXT"
+    uses: khorum-tech/public-cicd/.github/workflows/version-bump.yml@main
+    with:
+      version-file: app/VERSION
+      bump-type: minor
+      ref: main
+      only-if-version: ${{ needs.verify-tag.outputs.version }}
 
   notify-discord:
     name: Notify Discord
-    needs: [ verify-tag, publish, github-release, bump-version ]
+    needs: [ verify-tag, publish, docker, github-release, bump-version ]
     if: always()
-    uses: violabs/public-cicd/.github/workflows/notify-discord.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@main
     with:
       runs-on: ubuntu-latest
       workflow_name: ${{ github.workflow }}
-      build_result: ${{ needs.publish.result == 'success' && 'success' || 'failure' }}
+      build_result: ${{ (needs.publish.result == 'success' && needs.docker.result == 'success') && 'success' || 'failure' }}
       version: ${{ needs.verify-tag.outputs.version || '' }}
-      custom_description: Published to Maven Central & Docker
+      custom_description: ${{ needs.publish.outputs.maven-central == 'published' && 'Published to Maven Central & Docker' || 'Published to Docker (Maven Central skipped)' }}
     secrets:
       DISCORD_WEBHOOK_URL: ${{ secrets.PUBLIC_RELEASE_DISCORD_WEBHOOK }}
