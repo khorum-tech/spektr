@@ -1,19 +1,20 @@
 name: Release
 run-name: Release ${{ github.ref_name }} by ${{ github.actor }}
 
-# Push a tag like v1.1.0 (from the GitHub UI or `git tag v1.1.0 && git push origin v1.1.0`).
-# The tag must match app/VERSION and point at a commit on main. Every check has to pass
-# before anything is published. spektr-app goes to Maven Central (skipped with a warning until
-# the Central secrets exist), the Docker image is pushed, a GitHub release is created, and
+# Publishes a release. Start one with the Create Release workflow (Actions tab), which tags
+# app/VERSION on main as vX.Y.Z, creates the GitHub release and starts this workflow on that tag.
+# A release published from the GitHub Releases page (tag matching app/VERSION, targeting main)
+# runs it too. Build, tests and detekt run first; then spektr-app goes to Maven Central (skipped with a warning until the
+# Central secrets exist), the Docker image is pushed, and
 # app/VERSION on main is bumped to the next minor version (1.1.0 -> 1.2.0).
 # The shared steps live in khorum-tech/public-cicd.
 on:
-  push:
-    tags:
-      - 'v*'
+  release:
+    types: [ published ]
+  workflow_dispatch:
 
 concurrency:
-  group: release
+  group: release-${{ github.ref_name }}
   cancel-in-progress: false
 
 jobs:
