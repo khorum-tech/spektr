@@ -1,0 +1,140 @@
+name: Release
+run-name: Release ${{ github.ref_name }} by ${{ github.actor }}
+
+# Publishes a release. Start one with the Create Release workflow (Actions tab), which tags
+# app/VERSION on main as vX.Y.Z, creates the GitHub release and starts this workflow on that tag.
+# A release published from the GitHub Releases page (tag matching app/VERSION, targeting main)
+# runs it too. Build, tests and detekt run first; then spektr-app goes to Maven Central (skipped with a warning until the
+# Central secrets exist), the Docker image is pushed, and
+# app/VERSION on main is bumped to the next minor version (1.1.0 -> 1.2.0).
+# The shared steps live in khorum-tech/public-cicd.
+on:
+  release:
+    types: [ published ]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  verify-tag:
+    uses: khorum-tech/public-cicd/.github/workflows/release-verify-tag.yml@main
+    with:
+      version-file: app/VERSION
+
+  build-check:
+    needs: verify-tag
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@main
+    with:
+      java-version: '21'
+      build-tasks: 'classes testClasses'
+
+  test-app:
+    needs: build-check
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@main
+    permissions:
+      contents: read
+      pull-requests: write
+    with:
+      java-version: '21'
+      module: app
+      coverage-enabled: true
+      min-coverage-overall: 80
+      add-pr-coverage-comment: false
+
+  test-examples:
+    needs: build-check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Build Spektr Docker image
+        run: docker build -t spektr:local .
+
+      - name: Build test-api JARs
+        run: |
+          ./gradlew :examples:haunted-house-tracker:test-api:jar \
+                    :examples:ghost-book:test-api:jar
+
+      - name: Run example tests
+        run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
+
+  detekt-check:
+    needs: build-check
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@main
+    with:
+      java-version: '21'
+
+  publish:
+    needs: [ verify-tag, build-check, test-app, test-examples, detekt-check ]
+    permissions:
+      contents: read
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@main
+    with:
+      mode: release
+      module: ':app'
+      version-file: app/VERSION
+    secrets: inherit
+
+  # Runs even when Maven Central was skipped, so a tag still ships the Docker image.
+  docker:
+    name: Build & push Docker image (multi-arch)
+    needs: [ verify-tag, publish ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Java & Gradle
+        uses: khorum-tech/public-cicd/.github/actions/setup-java-gradle@main
+        with:
+          java-version: '21'
+
+      - name: Build & push Docker image (multi-arch)
+        run: ./gradlew :app:jib --no-daemon
+        env:
+          DOCKER_REGISTRY_TOKEN: ${{ secrets.DOCKER_REGISTRY_TOKEN }}
+          DOCKER_REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+
+  github-release:
+    needs: [ verify-tag, publish, docker ]
+    permissions:
+      contents: write
+    uses: khorum-tech/public-cicd/.github/workflows/github-release.yml@main
+    with:
+      extra-notes: ${{ needs.publish.outputs.maven-central == 'skipped' && 'Not published to Maven Central (secrets not set up yet).' || '' }}
+
+  bump-version:
+    needs: [ verify-tag, publish, docker ]
+    permissions:
+      contents: write
+    uses: khorum-tech/public-cicd/.github/workflows/version-bump.yml@main
+    with:
+      version-file: app/VERSION
+      bump-type: minor
+      ref: main
+      only-if-version: ${{ needs.verify-tag.outputs.version }}
+
+  notify-discord:
+    name: Notify Discord
+    needs: [ verify-tag, publish, docker, github-release, bump-version ]
+    if: always()
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@main
+    with:
+      runs-on: ubuntu-latest
+      workflow_name: ${{ github.workflow }}
+      build_result: ${{ (needs.publish.result == 'success' && needs.docker.result == 'success') && 'success' || 'failure' }}
+      version: ${{ needs.verify-tag.outputs.version || '' }}
+      custom_description: ${{ needs.publish.outputs.maven-central == 'published' && 'Published to Maven Central & Docker' || 'Published to Docker (Maven Central skipped)' }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.PUBLIC_RELEASE_DISCORD_WEBHOOK }}

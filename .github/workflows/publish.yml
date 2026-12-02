@@ -1,0 +1,34 @@
+name: Publish
+run-name: Publish (${{ inputs.mode }}) by ${{ github.actor }}
+
+# Run it by hand from the Actions tab to test the publishing setup:
+#   dry-run  Builds the spektr-app jar, sources, javadoc and POM into a throwaway local Maven
+#            repo and attaches them to the run. Signs them when GPG_SIGNING_KEY is set. Needs no
+#            Sonatype account, so it works today.
+#   upload   Uploads a deployment to the Central Portal WITHOUT releasing it. Look at it under
+#            Deployments on central.sonatype.com, then Drop it (or Publish it by hand). Needs
+#            MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD and GPG_SIGNING_KEY.
+#
+# The steps live in khorum-tech/public-cicd (gradle-maven-central-publish.yml); release.yml
+# calls the same workflow with mode "release".
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'dry-run: build and sign locally. upload: send to the Central Portal without releasing.'
+        type: choice
+        options:
+          - dry-run
+          - upload
+        default: dry-run
+
+jobs:
+  publish:
+    permissions:
+      contents: read
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@main
+    with:
+      mode: ${{ inputs.mode }}
+      module: ':app'
+      version-file: app/VERSION
+    secrets: inherit
