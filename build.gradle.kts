@@ -9,9 +9,7 @@ plugins {
 	id("org.jetbrains.kotlinx.kover") version "0.7.6"
 	id("org.sonarqube") version "7.0.0.6105"
 	id("com.vanniktech.maven.publish") version "0.37.0" apply false
-	id("org.khorum.oss.plugins.open.secrets") version "1.0.0"
 	id("org.khorum.oss.plugins.open.spektr") version "1.0.17" apply false
-	id("org.khorum.oss.plugins.open.pipeline") version "1.0.0" apply false
 	id("com.google.cloud.tools.jib") version "3.5.3" apply false
 }
 

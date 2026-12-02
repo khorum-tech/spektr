@@ -2,7 +2,6 @@ import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinJvm
 import com.vanniktech.maven.publish.SourcesJar
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-import org.khorum.oss.plugins.open.secrets.getPropertyOrEnv
 
 val spektrVersion: String by rootProject.extra
 
@@ -20,7 +19,7 @@ plugins {
 version = spektrVersion
 
 dependencies {
-    implementation("org.khorum.oss.spektr:spektr-dsl:1.0.8")
+    implementation("org.khorum.oss.spektr:spektr-dsl:1.1.0")
 
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-webflux")
@@ -140,8 +139,8 @@ jib {
         image = "docker.io/khorum/spektr"
         tags = setOf("latest", version.toString())
         auth {
-            username = project.getPropertyOrEnv("docker-registry.username", "DOCKER_REGISTRY_USERNAME")
-            password = project.getPropertyOrEnv("docker-registry.token", "DOCKER_REGISTRY_TOKEN")
+            username = propertyOrEnv("docker-registry.username", "DOCKER_REGISTRY_USERNAME")
+            password = propertyOrEnv("docker-registry.token", "DOCKER_REGISTRY_TOKEN")
         }
     }
     container {
@@ -160,3 +159,7 @@ jib {
         }
     }
 }
+
+/** Reads a Gradle property, falling back to an environment variable. */
+fun propertyOrEnv(property: String, env: String): String? =
+    findProperty(property)?.toString() ?: System.getenv(env)
