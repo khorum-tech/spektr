@@ -12,6 +12,7 @@ import org.khorum.oss.spektr.service.DynamicRouterManager
 import org.springframework.http.MediaType
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
+import org.springframework.web.reactive.function.server.HandlerStrategies
 import org.springframework.web.reactive.function.server.ServerRequest
 import org.springframework.web.reactive.function.server.ServerResponse
 import reactor.core.publisher.Mono
@@ -151,7 +152,9 @@ class DynamicRouterManagerTest {
     }
 
     private fun handle(request: MockServerHttpRequest): Mono<ServerResponse> {
-        val serverRequest = ServerRequest.create(MockServerWebExchange.from(request), emptyList())
+        // The request body is read through codecs, so the default readers are needed here.
+        val readers = HandlerStrategies.withDefaults().messageReaders()
+        val serverRequest = ServerRequest.create(MockServerWebExchange.from(request), readers)
         return routerManager.dynamicRouterFunction()
             .route(serverRequest)
             .flatMap { handler -> handler.handle(serverRequest) }
