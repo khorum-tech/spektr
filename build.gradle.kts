@@ -6,7 +6,7 @@ plugins {
 	id("io.gitlab.arturbosch.detekt") version "1.23.8"
 	id("org.jetbrains.dokka") version "2.1.0" apply false
 	id("org.jetbrains.dokka-javadoc") version "2.1.0" apply false
-	id("org.jetbrains.kotlinx.kover") version "0.7.6"
+	alias(libs.plugins.kover)
 	id("org.sonarqube") version "7.0.0.6105"
 	id("com.vanniktech.maven.publish") version "0.37.0" apply false
 	alias(libs.plugins.spektr) apply false
@@ -30,7 +30,6 @@ subprojects {
 	apply(plugin = "org.jetbrains.kotlin.plugin.spring")
 	apply(plugin = "org.springframework.boot")
 	apply(plugin = "io.spring.dependency-management")
-	apply(plugin = "org.jetbrains.kotlinx.kover")
 
 	// Override jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
 	ext["jackson-bom.version"] = "3.1.0"
@@ -49,17 +48,16 @@ subprojects {
 		testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 	}
 
-	// Disable Kover instrumentation globally to avoid race condition
-	// with kover-agent.args file during parallel builds (Kover 0.7.x bug)
-	extensions.configure<kotlinx.kover.gradle.plugin.dsl.KoverProjectExtension> {
-		disable()
-	}
-
 	java {
 		toolchain {
 			languageVersion = JavaLanguageVersion.of(21)
 		}
 	}
+}
+
+// The root Kover report covers the app module, which is what SonarCloud measures.
+dependencies {
+	kover(project(":app"))
 }
 
 detekt {
@@ -77,5 +75,7 @@ sonar {
 		property("sonar.host.url", "https://sonarcloud.io")
 		property("sonar.coverage.jacoco.xmlReportPaths",
 			"${layout.buildDirectory.get()}/reports/kover/report.xml")
+		// The examples are sample apps with no unit tests, so they are left out of coverage.
+		property("sonar.coverage.exclusions", "examples/**")
 	}
 }

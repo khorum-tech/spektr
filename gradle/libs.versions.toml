@@ -2,6 +2,7 @@
 spektr = "1.1.0"
 spektr-plugin = "1.1.0"
 testcontainers = "2.0.3"
+kover = "0.9.4"
 
 [libraries]
 spektr-dsl = { module = "org.khorum.oss.spektr:spektr-dsl", version.ref = "spektr" }
@@ -11,3 +12,4 @@ testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-jun
 
 [plugins]
 spektr = { id = "org.khorum.oss.plugins.open.spektr", version.ref = "spektr-plugin" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }

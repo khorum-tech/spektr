@@ -14,6 +14,7 @@ plugins {
     id("org.jetbrains.dokka-javadoc")
     id("com.vanniktech.maven.publish")
     id("com.google.cloud.tools.jib")
+    id("org.jetbrains.kotlinx.kover")
 }
 
 version = spektrVersion
