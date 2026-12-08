@@ -84,7 +84,7 @@ mavenPublishing {
 
     // Central requires signatures. Sign only when a key is supplied (CI passes it as
     // ORG_GRADLE_PROJECT_signingInMemoryKey), so publishToMavenLocal works without one.
-    if (providers.gradleProperty("signingInMemoryKey").isPresent) {
+    if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank()) {
         signAllPublications()
     }
 
