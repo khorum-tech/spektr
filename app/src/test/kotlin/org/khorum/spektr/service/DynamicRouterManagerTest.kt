@@ -2,15 +2,22 @@ package org.khorum.spektr.service
 
 import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.khorum.oss.spektr.dsl.rest.DynamicRequest
 import org.khorum.oss.spektr.dsl.rest.DynamicResponse
 import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
 import org.khorum.oss.spektr.dsl.rest.HttpMethod
 import org.khorum.oss.spektr.service.DynamicRouterManager
+import org.springframework.http.MediaType
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
 import org.springframework.web.reactive.function.server.ServerRequest
+import org.springframework.web.reactive.function.server.ServerResponse
+import reactor.core.publisher.Mono
 import reactor.test.StepVerifier
 import tools.jackson.databind.ObjectMapper
+import java.util.concurrent.atomic.AtomicReference
 
 class DynamicRouterManagerTest {
 
@@ -72,5 +79,81 @@ class DynamicRouterManagerTest {
 
         StepVerifier.create(routerFunction.route(serverRequest))
             .verifyComplete()
+    }
+
+    @Test
+    fun `matched GET passes path variables and query params to the handler`() {
+        val captured = AtomicReference<DynamicRequest>()
+        routerManager.updateEndpoints(listOf(
+            RestEndpointDefinition(HttpMethod.GET, "/ghosts/{id}") { request ->
+                captured.set(request)
+                DynamicResponse(status = 201, headers = mapOf("X-Ghost" to "boo"), body = mapOf("id" to "7"))
+            }
+        ))
+
+        val response = handle(MockServerHttpRequest.get("/ghosts/7?name=casper").header("X-Trace", "abc").build())
+
+        StepVerifier.create(response)
+            .assertNext { resp ->
+                assertEquals(201, resp.statusCode().value())
+                assertEquals("boo", resp.headers().getFirst("X-Ghost"))
+                assertEquals(MediaType.APPLICATION_JSON, resp.headers().contentType)
+            }
+            .verifyComplete()
+
+        val request = captured.get()
+        assertEquals(mapOf("id" to "7"), request.pathVariables)
+        assertEquals(listOf("casper"), request.queryParams["name"])
+        assertEquals(listOf("abc"), request.headers.entries.first { it.key.equals("X-Trace", ignoreCase = true) }.value)
+        assertNull(request.body)
+    }
+
+    @Test
+    fun `matched POST passes the body and returns a string body`() {
+        val captured = AtomicReference<DynamicRequest>()
+        routerManager.updateEndpoints(listOf(
+            RestEndpointDefinition(HttpMethod.POST, "/ghosts") { request ->
+                captured.set(request)
+                DynamicResponse(body = "{\"ok\":true}")
+            }
+        ))
+
+        val response = handle(MockServerHttpRequest.post("/ghosts").body("{\"name\":\"casper\"}"))
+
+        StepVerifier.create(response)
+            .assertNext { resp ->
+                assertEquals(200, resp.statusCode().value())
+                assertEquals(MediaType.APPLICATION_JSON, resp.headers().contentType)
+            }
+            .verifyComplete()
+
+        val request = captured.get()
+        assertEquals("{\"name\":\"casper\"}", request.body)
+        assertEquals(emptyMap<String, String>(), request.pathVariables)
+    }
+
+    @Test
+    fun `matched request with no response body returns status only`() {
+        routerManager.updateEndpoints(listOf(
+            RestEndpointDefinition(HttpMethod.DELETE, "/ghosts/{id}") { _ ->
+                DynamicResponse(status = 204)
+            }
+        ))
+
+        val response = handle(MockServerHttpRequest.delete("/ghosts/7").build())
+
+        StepVerifier.create(response)
+            .assertNext { resp ->
+                assertEquals(204, resp.statusCode().value())
+                assertNull(resp.headers().contentType)
+            }
+            .verifyComplete()
+    }
+
+    private fun handle(request: MockServerHttpRequest): Mono<ServerResponse> {
+        val serverRequest = ServerRequest.create(MockServerWebExchange.from(request), emptyList())
+        return routerManager.dynamicRouterFunction()
+            .route(serverRequest)
+            .flatMap { handler -> handler.handle(serverRequest) }
     }
 }
