@@ -1,0 +1,13 @@
+[versions]
+spektr = "1.1.0"
+spektr-plugin = "1.1.0"
+testcontainers = "2.0.3"
+
+[libraries]
+spektr-dsl = { module = "org.khorum.oss.spektr:spektr-dsl", version.ref = "spektr" }
+spektr-test = { module = "org.khorum.oss.spektr:spektr-test", version.ref = "spektr" }
+testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
+testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "testcontainers" }
+
+[plugins]
+spektr = { id = "org.khorum.oss.plugins.open.spektr", version.ref = "spektr-plugin" }

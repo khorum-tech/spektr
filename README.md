@@ -40,28 +40,22 @@ Spektr is composed of several repositories that work together:
 
 ### Repository Setup
 
-All Spektr artifacts are published to a custom Maven repository. Add it to your `settings.gradle.kts`:
+The Spektr libraries are published to Maven Central and the Gradle plugin to the Gradle Plugin Portal, so the default repositories are all you need. In `settings.gradle.kts`:
 
 ```kotlin
 pluginManagement {
     repositories {
         gradlePluginPortal()
         mavenCentral()
-        maven {
-            url = uri("https://open-reliquary.nyc3.cdn.digitaloceanspaces.com")
-        }
     }
 }
 ```
 
-And to your `build.gradle.kts` `repositories` block for library dependencies:
+And in your `build.gradle.kts`:
 
 ```kotlin
 repositories {
     mavenCentral()
-    maven {
-        url = uri("https://open-reliquary.nyc3.cdn.digitaloceanspaces.com")
-    }
 }
 ```
 
@@ -79,11 +73,11 @@ Use the [spektr-gradle-plugin](https://github.com/khorum-oss/spektr-gradle-plugi
 
 ```kotlin
 plugins {
-    id("org.khorum.oss.plugins.open.spektr") version "1.0.13"
+    id("org.khorum.oss.plugins.open.spektr") version "1.1.0"
 }
 
 dependencies {
-    compileOnly("org.khorum.oss.spektr:spektr-dsl:1.0.7")
+    compileOnly("org.khorum.oss.spektr:spektr-dsl:1.1.0")
 }
 
 spektr {
@@ -523,7 +517,7 @@ The [spektr-test](https://github.com/khorum-oss/spektr-test) library provides Te
 
 ```kotlin
 dependencies {
-    testImplementation("org.khorum.oss.spektr:spektr-test:1.0.7")
+    testImplementation("org.khorum.oss.spektr:spektr-test:1.1.0")
 }
 ```
 

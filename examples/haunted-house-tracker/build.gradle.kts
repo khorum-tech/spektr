@@ -8,7 +8,7 @@ plugins {
 }
 
 dependencies {
-    implementation("org.khorum.oss.spektr:spektr-dsl:1.0.8")
+    implementation(libs.spektr.dsl)
     implementation(project(":examples:common"))
 
     implementation("org.springframework.boot:spring-boot-starter-actuator")
@@ -29,12 +29,12 @@ dependencies {
 
     implementation("io.github.microutils:kotlin-logging:4.0.0-beta-2")
 
-    testImplementation("org.khorum.oss.spektr:spektr-test:1.0.8")
+    testImplementation(libs.spektr.test)
     testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
     testImplementation("org.springframework.boot:spring-boot-starter-webflux-test")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.testcontainers:testcontainers:2.0.2")
-    testImplementation("org.testcontainers:junit-jupiter:1.21.3")
+    testImplementation(libs.testcontainers)
+    testImplementation(libs.testcontainers.junit.jupiter)
     testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
     testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")

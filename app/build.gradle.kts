@@ -19,7 +19,7 @@ plugins {
 version = spektrVersion
 
 dependencies {
-    implementation("org.khorum.oss.spektr:spektr-dsl:1.1.0")
+    implementation(libs.spektr.dsl)
 
     implementation("org.springframework.boot:spring-boot-starter-actuator")
     implementation("org.springframework.boot:spring-boot-starter-webflux")
