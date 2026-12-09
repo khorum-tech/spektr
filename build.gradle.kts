@@ -1,16 +1,16 @@
 plugins {
-	kotlin("jvm") version "2.3.0"
-	kotlin("plugin.spring") version "2.3.0"
-	id("org.springframework.boot") version "4.1.0-M1"
-	id("io.spring.dependency-management") version "1.1.7"
-	id("io.gitlab.arturbosch.detekt") version "1.23.8"
-	id("org.jetbrains.dokka") version "2.1.0" apply false
-	id("org.jetbrains.dokka-javadoc") version "2.1.0" apply false
+	alias(libs.plugins.kotlin.jvm)
+	alias(libs.plugins.kotlin.spring)
+	alias(libs.plugins.spring.boot)
+	alias(libs.plugins.spring.dependency.management)
+	alias(libs.plugins.detekt)
+	alias(libs.plugins.dokka) apply false
+	alias(libs.plugins.dokka.javadoc) apply false
 	alias(libs.plugins.kover)
-	id("org.sonarqube") version "7.0.0.6105"
-	id("com.vanniktech.maven.publish") version "0.37.0" apply false
+	alias(libs.plugins.sonarqube)
+	alias(libs.plugins.maven.publish) apply false
 	alias(libs.plugins.spektr) apply false
-	id("com.google.cloud.tools.jib") version "3.5.3" apply false
+	alias(libs.plugins.jib) apply false
 }
 
 group = "org.khorum.oss"
@@ -32,20 +32,20 @@ subprojects {
 	apply(plugin = "io.spring.dependency-management")
 
 	// Override jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
-	ext["jackson-bom.version"] = "3.1.0"
+	ext["jackson-bom.version"] = rootProject.libs.versions.jackson.bom.get()
 
 	repositories {
 		mavenCentral()
 	}
 
-	val loggingVersion = "4.0.0-beta-2"
-
+	// Shared by every module, so the module build files don't repeat them.
 	dependencies {
-		implementation("io.github.microutils:kotlin-logging:$loggingVersion")
+		implementation(rootProject.libs.kotlin.logging)
 
-		testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-		testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
-		testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+		testImplementation(rootProject.libs.kotlin.test.junit5)
+		testImplementation(rootProject.libs.kotlinx.coroutines.test)
+
+		testRuntimeOnly(rootProject.libs.junit.platform.launcher)
 	}
 
 	java {

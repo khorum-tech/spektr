@@ -11,8 +11,8 @@ group = "org.khorum.oss.spektr.haunted-house-tracker"
 dependencies {
     implementation(libs.spektr.dsl)
     implementation(project(":examples:common"))
-    implementation("tools.jackson.module:jackson-module-kotlin")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
+    implementation(libs.jackson.module.kotlin)
+    implementation(libs.kotlin.reflect)
 }
 
 spektr {
