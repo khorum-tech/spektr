@@ -1,63 +1,44 @@
+import com.vanniktech.maven.publish.JavadocJar
+import com.vanniktech.maven.publish.KotlinJvm
+import com.vanniktech.maven.publish.SourcesJar
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
-import org.khorum.oss.plugins.open.publishing.digitalocean.domain.uploadToDigitalOceanSpaces
-import org.khorum.oss.plugins.open.publishing.mavengenerated.domain.mavenGeneratedArtifacts
-import org.khorum.oss.plugins.open.secrets.getPropertyOrEnv
-import kotlin.apply
 
 val spektrVersion: String by rootProject.extra
 
 plugins {
-    kotlin("jvm") version "2.3.0"
-    kotlin("plugin.spring") version "2.3.0"
-    id("org.springframework.boot") version "4.1.0-M1"
-    id("io.spring.dependency-management") version "1.1.7"
+    kotlin("jvm")
+    kotlin("plugin.spring")
+    id("org.springframework.boot")
+    id("io.spring.dependency-management")
     id("org.jetbrains.dokka")
     id("org.jetbrains.dokka-javadoc")
-    id("org.khorum.oss.plugins.open.publishing.maven-generated-artifacts")
-    id("org.khorum.oss.plugins.open.publishing.digital-ocean-spaces")
+    id("com.vanniktech.maven.publish")
     id("com.google.cloud.tools.jib")
+    id("org.jetbrains.kotlinx.kover")
 }
 
 version = spektrVersion
 
-// Bridge Dokka v1 task names to v2 for maven-generated-artifacts plugin compatibility
-tasks.register("dokkaJavadoc") {
-    dependsOn("dokkaGeneratePublicationJavadoc")
-}
-tasks.register("dokkaHtml") {
-    dependsOn("dokkaGeneratePublicationHtml")
-}
-
 dependencies {
-    implementation("org.khorum.oss.spektr:spektr-dsl:1.0.8")
+    implementation(libs.spektr.dsl)
+    implementation(libs.spring.boot.starter.actuator)
+    implementation(libs.spring.boot.starter.webflux)
+    implementation(libs.spring.boot.starter.webservices)
+    implementation(libs.reactor.kotlin.extensions)
+    implementation(libs.kotlin.reflect)
+    implementation(libs.kotlinx.coroutines.reactor)
+    implementation(libs.kotlin.scripting.jsr223)
+    implementation(libs.kotlin.compiler.embeddable)
+    implementation(libs.kotlin.scripting.jvm.host)
+    implementation(libs.jackson.module.kotlin)
 
-    implementation("org.springframework.boot:spring-boot-starter-actuator")
-    implementation("org.springframework.boot:spring-boot-starter-webflux")
-    implementation("org.springframework.boot:spring-boot-starter-webservices")
+    annotationProcessor(libs.spring.boot.configuration.processor)
 
-    implementation("io.projectreactor.kotlin:reactor-kotlin-extensions")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
-
-    implementation("org.jetbrains.kotlin:kotlin-scripting-jsr223")
-    implementation("org.jetbrains.kotlin:kotlin-compiler-embeddable")
-
-    implementation("org.jetbrains.kotlin:kotlin-scripting-jvm-host")
-
-    implementation("tools.jackson.module:jackson-module-kotlin")
-
-    annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
-
-    implementation("io.github.microutils:kotlin-logging:4.0.0-beta-2")
-
-    testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
-    testImplementation("org.springframework.boot:spring-boot-starter-webflux-test")
-    testImplementation("org.springframework.boot:spring-boot-starter-webservices-test")
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
-    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
-    testImplementation("io.projectreactor:reactor-test")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation(libs.spring.boot.starter.actuator.test)
+    testImplementation(libs.spring.boot.starter.webflux.test)
+    testImplementation(libs.spring.boot.starter.webservices.test)
+    testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.reactor.test)
 }
 
 val compileKotlin: KotlinCompile by tasks
@@ -67,46 +48,63 @@ compileKotlin.compilerOptions {
 }
 
 
-digitalOceanSpacesPublishing {
-    bucket = "open-reliquary"
-    accessKey = project.getPropertyOrEnv("spaces.key", "DO_SPACES_API_KEY")
-    secretKey = project.getPropertyOrEnv("spaces.secret", "DO_SPACES_SECRET")
-    publishedVersion = version.toString()
-    isPlugin = true
-    dryRun = false
+// Maven Central publishes the plain library jar as the main artifact; the runnable
+// Spring Boot jar keeps a "boot" classifier so the two don't write the same file.
+// The container image (jib below) is still the way to run Spektr.
+tasks.jar {
+    archiveClassifier.set("")
 }
 
-tasks.uploadToDigitalOceanSpaces?.apply {
-    val task: Task = tasks.mavenGeneratedArtifacts ?: throw Exception("mavenGeneratedArtifacts task not found")
-    dependsOn(task)
+tasks.bootJar {
+    archiveClassifier.set("boot")
 }
 
-mavenGeneratedArtifacts {
-    publicationName = "digitalOceanSpaces"  // Must match the name expected by the DO Spaces plugin
-    name = "Spektr App"
-    description = """
-            An application for mocking out APIs.
-        """
-    websiteUrl = "https://github.com/khorum-oss/spektr/tree/main/app"
+mavenPublishing {
+    configure(
+        KotlinJvm(
+            javadocJar = JavadocJar.Dokka("dokkaGeneratePublicationJavadoc"),
+            sourcesJar = SourcesJar.Sources(),
+        )
+    )
 
-    licenses {
-        license {
-            name = "MIT License"
-            url = "https://opensource.org/license/mit"
-        }
+    coordinates("org.khorum.oss.spektr", "spektr-app", spektrVersion)
+
+    // Upload, wait for Central Portal validation, then release. Needs the
+    // mavenCentralUsername / mavenCentralPassword Gradle properties (Portal user token).
+    publishToMavenCentral(automaticRelease = true)
+
+    // Central requires signatures. Sign only when a key is supplied (CI passes it as
+    // ORG_GRADLE_PROJECT_signingInMemoryKey), so publishToMavenLocal works without one.
+    if (!providers.gradleProperty("signingInMemoryKey").orNull.isNullOrBlank()) {
+        signAllPublications()
     }
 
-    developers {
-        developer {
-            id = "khorum-oss"
-            name = "Khorum OSS Team"
-            email = "khorum.oss@gmail.com"
-            organization = "Khorum OSS"
-        }
-    }
+    pom {
+        name.set("Spektr App")
+        description.set("An application for mocking out APIs.")
+        url.set("https://github.com/khorum-tech/spektr")
 
-    scm {
-        connection.set("https://github.com/khorum-oss/spektr.git")
+        licenses {
+            license {
+                name.set("MIT License")
+                url.set("https://opensource.org/license/mit")
+            }
+        }
+
+        developers {
+            developer {
+                id.set("khorum-tech")
+                name.set("Khorum")
+                organization.set("Khorum")
+                organizationUrl.set("https://github.com/khorum-tech")
+            }
+        }
+
+        scm {
+            url.set("https://github.com/khorum-tech/spektr")
+            connection.set("scm:git:https://github.com/khorum-tech/spektr.git")
+            developerConnection.set("scm:git:ssh://git@github.com/khorum-tech/spektr.git")
+        }
     }
 }
 
@@ -129,14 +127,18 @@ jib {
         }
     }
     to {
-        image = "docker.io/khorum/spektr"
-        tags = setOf("latest", version.toString())
+        // Only the version tag is pushed (an image without a tag would also push "latest"). The release
+        // workflow tests the pushed image by digest and then points "latest" at that same digest.
+        image = "docker.io/khorum/spektr:$version"
         auth {
-            username = project.getPropertyOrEnv("docker-registry.username", "DOCKER_REGISTRY_USERNAME")
-            password = project.getPropertyOrEnv("docker-registry.token", "DOCKER_REGISTRY_TOKEN")
+            username = propertyOrEnv("docker-registry.username", "DOCKER_REGISTRY_USERNAME")
+            password = propertyOrEnv("docker-registry.token", "DOCKER_REGISTRY_TOKEN")
         }
     }
     container {
+        // Run as the base image's unprivileged "nobody" user. Mounted JAR directories only need to be readable;
+        // uploads (when the admin API is on) go to java.io.tmpdir, which that user can write.
+        user = "65534:65534"
         ports = listOf("8080")
         environment = mapOf(
             "ENDPOINT_JARS_DIR" to "/app/endpoint-jars"
@@ -152,3 +154,7 @@ jib {
         }
     }
 }
+
+/** Reads a Gradle property, falling back to an environment variable. */
+fun propertyOrEnv(property: String, env: String): String? =
+    findProperty(property)?.toString() ?: System.getenv(env)

@@ -15,8 +15,10 @@ import org.springframework.test.web.reactive.server.WebTestClient
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
 @WithSpektr(
-    image = "khorum/spektr:latest",
+    image = "spektr:local",
     modules = [HauntedHouseTrackerApi::class],
+    // The module uses the shared example domain classes, which live in another package.
+    includePackages = ["org.khorum.oss.spekter.examples.common"],
     properties = ["haunted-house-tracker.base-url"]
 )
 class GhostEndpointTest @Autowired constructor(

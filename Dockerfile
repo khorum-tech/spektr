@@ -41,11 +41,14 @@ WORKDIR /app
 # Patch OS-level vulnerabilities (CVE-2026-25646: libpng)
 RUN apk upgrade --no-cache
 
-# Create directory for endpoint JARs
-RUN mkdir -p /app/endpoint-jars
+# Run as an unprivileged user; mounted JAR directories only need to be readable
+RUN addgroup -S spektr && adduser -S -G spektr -H -h /app spektr && \
+    mkdir -p /app/endpoint-jars
 
 # Copy the built application
-COPY --from=build /app/app/build/libs/*.jar app.jar
+COPY --from=build /app/app/build/libs/*-boot.jar app.jar
+
+USER spektr
 
 # Expose port
 EXPOSE 8080

@@ -2,11 +2,12 @@ package org.khorum.spektr.integration
 
 import org.junit.jupiter.api.Test
 import org.khorum.oss.spektr.SpektrApplication
-import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient
+import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.test.web.reactive.server.WebTestClient
 
+/** The admin endpoints are off unless spektr.admin.enabled is set. */
 @SpringBootTest(classes = [SpektrApplication::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @AutoConfigureWebTestClient
 class EndpointManagementIntegrationTest {
@@ -15,46 +16,18 @@ class EndpointManagementIntegrationTest {
     private lateinit var webTestClient: WebTestClient
 
     @Test
-    fun `POST reload returns success with endpoint counts`() {
+    fun `reload is not served when admin is disabled`() {
         webTestClient.post()
-            .uri("/admin/endpoints/reload")
+            .uri("/_spektr/admin/endpoints/reload")
             .exchange()
-            .expectStatus().isOk
-            .expectBody()
-            .jsonPath("$.endpointsLoaded").isNumber
-            .jsonPath("$.jarsProcessed").isNumber
-            .jsonPath("$.reloadTimeMs").isNumber
+            .expectStatus().isNotFound
     }
 
     @Test
-    fun `POST reload returns consistent results on multiple calls`() {
-        // First call
-        val firstResult = webTestClient.post()
-            .uri("/admin/endpoints/reload")
-            .exchange()
-            .expectStatus().isOk
-            .expectBody()
-            .returnResult()
-
-        // Second call should return same count
+    fun `upload is not served when admin is disabled`() {
         webTestClient.post()
-            .uri("/admin/endpoints/reload")
+            .uri("/_spektr/admin/endpoints/upload")
             .exchange()
-            .expectStatus().isOk
-            .expectBody()
-            .jsonPath("$.endpointsLoaded").isNumber
-            .jsonPath("$.jarsProcessed").isNumber
-    }
-
-    @Test
-    fun `POST reload includes timing information`() {
-        webTestClient.post()
-            .uri("/admin/endpoints/reload")
-            .exchange()
-            .expectStatus().isOk
-            .expectBody()
-            .jsonPath("$.reloadTimeMs").value<Int> { time ->
-                assert(time >= 0) { "Reload time should be non-negative" }
-            }
+            .expectStatus().isNotFound
     }
 }

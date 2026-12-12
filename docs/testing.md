@@ -55,11 +55,14 @@ class MyIntegrationTest @Autowired constructor(
 
 ### 1. Build the Spektr Docker Image
 
-Before running tests, build the `spektr:local` image:
+Before running tests, build the `spektr:local` image with Jib, the same way the published image is built:
 
 ```bash
-docker build -t spektr:local .
+./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64
 ```
+
+(Use `linux/arm64` on Apple silicon.) If no `spektr:local` image exists, the example tests fall back
+to building one from the `Dockerfile`.
 
 ### 2. Build Test API JARs
 
@@ -333,7 +336,7 @@ The health check wait strategy ensures Spektr is fully started:
 ```
 
 The `prepareTestEnv` task automatically:
-1. Builds the `spektr:local` Docker image (if not already present)
+1. Builds the `spektr:local` Docker image from the `Dockerfile`, only if no such image exists yet
 2. Builds and deploys test-api JARs to `docker/endpoint-jars`
 
 ## CI/CD Integration
@@ -341,8 +344,8 @@ The `prepareTestEnv` task automatically:
 For GitHub Actions, ensure Docker is available and build the image before tests:
 
 ```yaml
-- name: Build Spektr Docker image
-  run: docker build -t spektr:local .
+- name: Build Spektr image with Jib
+  run: ./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64
 
 - name: Build test-api JARs
   run: |

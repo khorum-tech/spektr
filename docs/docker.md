@@ -2,30 +2,30 @@
 
 This guide covers running Spektr with Docker for development and testing.
 
-## Building the Image
+## The Image
 
-From the project root:
+Releases publish `khorum/spektr:<version>` (amd64 and arm64) to Docker Hub, built with Jib. The
+release smoke-tests that exact image by digest before pointing `khorum/spektr:latest` at it.
+
+To build the same image locally, from the project root:
 
 ```bash
-docker build -t spektr:local .
+./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64
 ```
+
+(Use `linux/arm64` on Apple silicon.) The `Dockerfile` is kept for the Docker Compose setup below.
 
 ## Running Spektr
 
-### Basic Run
-
-```bash
-docker run -p 8080:8080 spektr:local
-```
-
 ### With Endpoint JARs
 
-Mount a directory containing your endpoint JAR files:
+Mount a directory containing your endpoint JAR files. Spektr only reads it, so mount it read-only.
+The image runs as the unprivileged `nobody` user (uid 65534), so the JARs must be readable by any user:
 
 ```bash
 docker run -p 8080:8080 \
-  -v /path/to/your/jars:/app/endpoint-jars \
-  spektr:local
+  -v /path/to/your/jars:/app/endpoint-jars:ro \
+  khorum/spektr:latest
 ```
 
 ### With Custom Configuration
@@ -34,8 +34,9 @@ docker run -p 8080:8080 \
 docker run -p 8080:8080 \
   -e SPEKTR_REST_ENABLED=true \
   -e SPEKTR_SOAP_ENABLED=true \
-  -v /path/to/jars:/app/endpoint-jars \
-  spektr:local
+  -e JAVA_TOOL_OPTIONS="-Xmx512m" \
+  -v /path/to/jars:/app/endpoint-jars:ro \
+  khorum/spektr:latest
 ```
 
 ## Docker Compose
@@ -60,7 +61,7 @@ services:
       - SPEKTR_REST_ENABLED=true
       - SPEKTR_SOAP_ENABLED=true
     volumes:
-      - ./endpoint-jars:/app/endpoint-jars
+      - ./endpoint-jars:/app/endpoint-jars:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/actuator/health"]
       interval: 10s
@@ -103,7 +104,11 @@ docker compose restart
 | `ENDPOINT_JARS_DIR` | `/app/endpoint-jars` | Directory containing endpoint JAR files |
 | `SPEKTR_REST_ENABLED` | `true` | Enable REST endpoint loading |
 | `SPEKTR_SOAP_ENABLED` | `true` | Enable SOAP endpoint loading |
-| `JAVA_OPTS` | (empty) | JVM options |
+| `SPEKTR_ADMIN_ENABLED` | `false` | Turn on the admin API (upload and reload over HTTP) |
+| `SPEKTR_ADMIN_TOKEN` | (empty) | Bearer token for the admin API, at least 16 characters |
+| `SPEKTR_LOG_PAYLOADS` | `false` | Log request and response bodies, with sensitive values redacted |
+| `JAVA_TOOL_OPTIONS` | (empty) | JVM options (works with the published image) |
+| `JAVA_OPTS` | (empty) | JVM options, only for the `Dockerfile` build used by Docker Compose |
 
 ## Health Check
 
@@ -138,10 +143,18 @@ JarEndpointLoader :   POST /ws (SOAPAction: GetGhost)
 
 ## Reloading Endpoints
 
-Reload endpoints without restarting the container:
+Restarting the container reloads the JARs in the mounted directory. To reload without a restart,
+turn on the admin API, which is off by default and needs a token:
 
 ```bash
-curl -X POST http://localhost:8080/admin/endpoints/reload
+docker run -p 8080:8080 \
+  -e SPEKTR_ADMIN_ENABLED=true \
+  -e SPEKTR_ADMIN_TOKEN="$(openssl rand -hex 32)" \
+  -v /path/to/jars:/app/endpoint-jars:ro \
+  khorum/spektr:latest
+
+curl -X POST http://localhost:8080/_spektr/admin/endpoints/reload \
+  -H "Authorization: Bearer $SPEKTR_ADMIN_TOKEN"
 ```
 
 Response:
@@ -150,9 +163,13 @@ Response:
   "endpointsLoaded": 3,
   "soapEndpointsLoaded": 2,
   "jarsProcessed": 1,
-  "reloadTimeMs": 45
+  "reloadTimeMs": 45,
+  "generation": 2,
+  "alreadyLoaded": false
 }
 ```
+
+See the [Admin API](../README.md#admin-api) section for uploads and status codes.
 
 ## Troubleshooting
 
@@ -161,6 +178,11 @@ Response:
 1. Check JAR files are in the mounted directory
 2. Verify JARs contain `META-INF/services/org.khorum.oss.spektr.dsl.EndpointModule`
 3. Check container logs for errors: `docker logs spektr-app`
+
+### Permission denied reading JARs
+
+The container runs as uid 65534, not root. Make the mounted JARs world-readable, for example
+`chmod -R a+rX /path/to/your/jars`.
 
 ### Container won't start
 
@@ -172,4 +194,4 @@ Response:
 
 1. Rebuild the JAR: `./gradlew :examples:haunted-house-tracker:test-api:jar`
 2. Restart the container: `docker compose restart`
-3. Or call reload API: `curl -X POST http://localhost:8083/admin/endpoints/reload`
+3. Or, with the admin API turned on, call `POST /_spektr/admin/endpoints/reload` with the bearer token

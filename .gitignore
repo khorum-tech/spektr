@@ -41,3 +41,6 @@ out/
 
 .env
 secret.properties
+
+*.asc
+.DS_Store

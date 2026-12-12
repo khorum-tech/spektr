@@ -119,17 +119,4 @@ class SoapEndpointIntegrationTest {
             .jsonPath("$.id").isEqualTo("01bd32f5-325f-41d3-8047-4812d197a183")
             .jsonPath("$.address.city").isEqualTo("Amityville")
     }
-
-    @Test
-    fun `reload includes SOAP endpoint counts`() {
-        webTestClient.post()
-            .uri("/admin/endpoints/reload")
-            .exchange()
-            .expectStatus().isOk
-            .expectBody()
-            .jsonPath("$.endpointsLoaded").isNumber
-            .jsonPath("$.soapEndpointsLoaded").isNumber
-            .jsonPath("$.jarsProcessed").isNumber
-            .jsonPath("$.reloadTimeMs").isNumber
-    }
 }

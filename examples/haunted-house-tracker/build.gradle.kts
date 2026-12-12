@@ -1,45 +1,36 @@
 import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 plugins {
-    kotlin("jvm") version "2.3.0"
-    kotlin("plugin.spring") version "2.3.0"
-    id("org.springframework.boot") version "4.1.0-M1"
-    id("io.spring.dependency-management") version "1.1.7"
+    kotlin("jvm")
+    kotlin("plugin.spring")
+    id("org.springframework.boot")
+    id("io.spring.dependency-management")
 }
 
 dependencies {
-    implementation("org.khorum.oss.spektr:spektr-dsl:1.0.8")
+    implementation(libs.spektr.dsl)
     implementation(project(":examples:common"))
+    implementation(libs.spring.boot.starter.actuator)
+    implementation(libs.spring.boot.starter.webflux)
+    implementation(libs.spring.ws.core)
+    implementation(libs.jakarta.xml.bind.api)
+    implementation(libs.jaxb.runtime)
+    implementation(libs.reactor.kotlin.extensions)
+    implementation(libs.kotlin.reflect)
+    implementation(libs.kotlinx.coroutines.reactor)
+    implementation(libs.jackson.annotations)
+    implementation(libs.jackson.module.kotlin)
 
-    implementation("org.springframework.boot:spring-boot-starter-actuator")
-    implementation("org.springframework.boot:spring-boot-starter-webflux")
+    annotationProcessor(libs.spring.boot.configuration.processor)
 
-    implementation("org.springframework.ws:spring-ws-core")
-    implementation("jakarta.xml.bind:jakarta.xml.bind-api:4.0.2")
-    implementation("org.glassfish.jaxb:jaxb-runtime:4.0.5")
-
-    implementation("io.projectreactor.kotlin:reactor-kotlin-extensions")
-    implementation("org.jetbrains.kotlin:kotlin-reflect")
-    implementation("org.jetbrains.kotlinx:kotlinx-coroutines-reactor")
-
-    implementation("com.fasterxml.jackson.core:jackson-annotations")
-    implementation("tools.jackson.module:jackson-module-kotlin")
-
-    annotationProcessor("org.springframework.boot:spring-boot-configuration-processor")
-
-    implementation("io.github.microutils:kotlin-logging:4.0.0-beta-2")
-
-    testImplementation("org.khorum.oss.spektr:spektr-test:1.0.8")
-    testImplementation("org.springframework.boot:spring-boot-starter-actuator-test")
-    testImplementation("org.springframework.boot:spring-boot-starter-webflux-test")
-    testImplementation("org.springframework.boot:spring-boot-testcontainers")
-    testImplementation("org.testcontainers:testcontainers:2.0.2")
-    testImplementation("org.testcontainers:junit-jupiter:1.21.3")
-    testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-    testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
-    testImplementation("org.mockito.kotlin:mockito-kotlin:5.4.0")
-    testImplementation("io.projectreactor:reactor-test")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation(libs.spektr.test)
+    testImplementation(libs.spring.boot.starter.actuator.test)
+    testImplementation(libs.spring.boot.starter.webflux.test)
+    testImplementation(libs.spring.boot.testcontainers)
+    testImplementation(libs.testcontainers)
+    testImplementation(libs.testcontainers.junit.jupiter)
+    testImplementation(libs.mockito.kotlin)
+    testImplementation(libs.reactor.test)
 }
 
 val compileKotlin: KotlinCompile by tasks
@@ -60,7 +51,9 @@ tasks.register<Exec>("buildSpektrImage") {
             .redirectErrorStream(true)
             .start()
 
-        process.inputStream.read().toString().isEmpty()
+        val output = process.inputStream.bufferedReader().readText()
+        process.waitFor()
+        output.isBlank()
     }
 }
 

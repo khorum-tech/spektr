@@ -1,18 +1,16 @@
 plugins {
-	kotlin("jvm") version "2.3.0"
-	kotlin("plugin.spring") version "2.3.0"
-	id("org.springframework.boot") version "4.1.0-M1"
-	id("io.spring.dependency-management") version "1.1.7"
-	id("io.gitlab.arturbosch.detekt") version "1.23.8"
-	id("org.jetbrains.dokka") version "2.1.0" apply false
-	id("org.jetbrains.dokka-javadoc") version "2.1.0" apply false
-	id("org.jetbrains.kotlinx.kover") version "0.7.6"
-	id("org.khorum.oss.plugins.open.publishing.maven-generated-artifacts") version "1.0.4" apply false
-	id("org.khorum.oss.plugins.open.publishing.digital-ocean-spaces") version "1.0.4" apply false
-	id("org.khorum.oss.plugins.open.secrets") version "1.0.4"
-	id("org.khorum.oss.plugins.open.spektr") version "1.0.13" apply false
-	id("org.khorum.oss.plugins.open.pipeline") version "1.0.4" apply false
-	id("com.google.cloud.tools.jib") version "3.5.3" apply false
+	alias(libs.plugins.kotlin.jvm)
+	alias(libs.plugins.kotlin.spring)
+	alias(libs.plugins.spring.boot)
+	alias(libs.plugins.spring.dependency.management)
+	alias(libs.plugins.detekt)
+	alias(libs.plugins.dokka) apply false
+	alias(libs.plugins.dokka.javadoc) apply false
+	alias(libs.plugins.kover)
+	alias(libs.plugins.sonarqube)
+	alias(libs.plugins.maven.publish) apply false
+	alias(libs.plugins.spektr) apply false
+	alias(libs.plugins.jib) apply false
 }
 
 group = "org.khorum.oss"
@@ -25,9 +23,6 @@ tasks.jar { enabled = false }
 
 repositories {
 	mavenCentral()
-	maven {
-		url = uri("https://open-reliquary.nyc3.cdn.digitaloceanspaces.com")
-	}
 }
 
 subprojects {
@@ -35,30 +30,22 @@ subprojects {
 	apply(plugin = "org.jetbrains.kotlin.plugin.spring")
 	apply(plugin = "org.springframework.boot")
 	apply(plugin = "io.spring.dependency-management")
-	apply(plugin = "org.jetbrains.kotlinx.kover")
 
 	// Override jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
-	ext["jackson-bom.version"] = "3.1.0"
+	ext["jackson-bom.version"] = rootProject.libs.versions.jackson.bom.get()
 
 	repositories {
 		mavenCentral()
-		maven {
-			url = uri("https://open-reliquary.nyc3.cdn.digitaloceanspaces.com")
-		}
 	}
 
+	// Shared by every module, so the module build files don't repeat them.
 	dependencies {
-		implementation("io.github.microutils:kotlin-logging:4.0.0-beta-2")
+		implementation(rootProject.libs.kotlin.logging)
 
-		testImplementation("org.jetbrains.kotlin:kotlin-test-junit5")
-		testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test")
-		testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-	}
+		testImplementation(rootProject.libs.kotlin.test.junit5)
+		testImplementation(rootProject.libs.kotlinx.coroutines.test)
 
-	// Disable Kover instrumentation globally to avoid race condition
-	// with kover-agent.args file during parallel builds (Kover 0.7.x bug)
-	extensions.configure<kotlinx.kover.gradle.plugin.dsl.KoverProjectExtension> {
-		disable()
+		testRuntimeOnly(rootProject.libs.junit.platform.launcher)
 	}
 
 	java {
@@ -68,10 +55,27 @@ subprojects {
 	}
 }
 
+// The root Kover report covers the app module, which is what SonarCloud measures.
+dependencies {
+	kover(project(":app"))
+}
+
 detekt {
 	buildUponDefaultConfig = true
 	allRules = false
 	config.setFrom(files("$rootDir/detekt.yml"))
 	baseline = file("$rootDir/detekt-baseline.xml")
 	parallel = true
+}
+
+sonar {
+	properties {
+		property("sonar.projectKey", "khorum-oss_spektr")
+		property("sonar.organization", "khorum-oss")
+		property("sonar.host.url", "https://sonarcloud.io")
+		property("sonar.coverage.jacoco.xmlReportPaths",
+			"${layout.buildDirectory.get()}/reports/kover/report.xml")
+		// The examples are sample apps with no unit tests, so they are left out of coverage.
+		property("sonar.coverage.exclusions", "examples/**")
+	}
 }

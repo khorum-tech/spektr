@@ -1,0 +1,74 @@
+[versions]
+kotlin = "2.3.0"
+spring-boot = "4.1.0-M1"
+spring-dependency-management = "1.1.7"
+detekt = "1.23.8"
+dokka = "2.1.0"
+kover = "0.9.4"
+sonarqube = "7.0.0.6105"
+maven-publish = "0.37.0"
+jib = "3.5.3"
+spektr-dsl = "1.1.1"
+spektr-test = "1.2.0"
+spektr-plugin = "1.1.1"
+# Overrides the Spring Boot jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
+jackson-bom = "3.1.0"
+kotlin-logging = "4.0.0-beta-2"
+mockito-kotlin = "5.4.0"
+testcontainers = "2.0.3"
+jakarta-xml-bind = "4.0.2"
+jaxb-runtime = "4.0.5"
+wsdl4j = "1.6.3"
+
+[libraries]
+# Spektr
+spektr-dsl = { module = "org.khorum.oss.spektr:spektr-dsl", version.ref = "spektr-dsl" }
+spektr-test = { module = "org.khorum.oss.spektr:spektr-test", version.ref = "spektr-test" }
+
+# Versions managed by the Spring Boot BOM
+spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-webflux = { module = "org.springframework.boot:spring-boot-starter-webflux" }
+spring-boot-starter-webservices = { module = "org.springframework.boot:spring-boot-starter-webservices" }
+spring-boot-starter-web-services = { module = "org.springframework.boot:spring-boot-starter-web-services" }
+spring-boot-configuration-processor = { module = "org.springframework.boot:spring-boot-configuration-processor" }
+spring-boot-starter-actuator-test = { module = "org.springframework.boot:spring-boot-starter-actuator-test" }
+spring-boot-starter-webflux-test = { module = "org.springframework.boot:spring-boot-starter-webflux-test" }
+spring-boot-starter-webservices-test = { module = "org.springframework.boot:spring-boot-starter-webservices-test" }
+spring-boot-testcontainers = { module = "org.springframework.boot:spring-boot-testcontainers" }
+spring-core = { module = "org.springframework:spring-core" }
+spring-ws-core = { module = "org.springframework.ws:spring-ws-core" }
+reactor-kotlin-extensions = { module = "io.projectreactor.kotlin:reactor-kotlin-extensions" }
+reactor-test = { module = "io.projectreactor:reactor-test" }
+kotlin-reflect = { module = "org.jetbrains.kotlin:kotlin-reflect" }
+kotlin-compiler-embeddable = { module = "org.jetbrains.kotlin:kotlin-compiler-embeddable" }
+kotlin-scripting-jsr223 = { module = "org.jetbrains.kotlin:kotlin-scripting-jsr223" }
+kotlin-scripting-jvm-host = { module = "org.jetbrains.kotlin:kotlin-scripting-jvm-host" }
+kotlin-test-junit5 = { module = "org.jetbrains.kotlin:kotlin-test-junit5" }
+kotlinx-coroutines-reactor = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-reactor" }
+kotlinx-coroutines-test = { module = "org.jetbrains.kotlinx:kotlinx-coroutines-test" }
+jackson-annotations = { module = "com.fasterxml.jackson.core:jackson-annotations" }
+jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" }
+junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
+
+# Pinned versions
+kotlin-logging = { module = "io.github.microutils:kotlin-logging", version.ref = "kotlin-logging" }
+mockito-kotlin = { module = "org.mockito.kotlin:mockito-kotlin", version.ref = "mockito-kotlin" }
+testcontainers = { module = "org.testcontainers:testcontainers", version.ref = "testcontainers" }
+testcontainers-junit-jupiter = { module = "org.testcontainers:testcontainers-junit-jupiter", version.ref = "testcontainers" }
+jakarta-xml-bind-api = { module = "jakarta.xml.bind:jakarta.xml.bind-api", version.ref = "jakarta-xml-bind" }
+jaxb-runtime = { module = "org.glassfish.jaxb:jaxb-runtime", version.ref = "jaxb-runtime" }
+wsdl4j = { module = "wsdl4j:wsdl4j", version.ref = "wsdl4j" }
+
+[plugins]
+kotlin-jvm = { id = "org.jetbrains.kotlin.jvm", version.ref = "kotlin" }
+kotlin-spring = { id = "org.jetbrains.kotlin.plugin.spring", version.ref = "kotlin" }
+spring-boot = { id = "org.springframework.boot", version.ref = "spring-boot" }
+spring-dependency-management = { id = "io.spring.dependency-management", version.ref = "spring-dependency-management" }
+detekt = { id = "io.gitlab.arturbosch.detekt", version.ref = "detekt" }
+dokka = { id = "org.jetbrains.dokka", version.ref = "dokka" }
+dokka-javadoc = { id = "org.jetbrains.dokka-javadoc", version.ref = "dokka" }
+kover = { id = "org.jetbrains.kotlinx.kover", version.ref = "kover" }
+sonarqube = { id = "org.sonarqube", version.ref = "sonarqube" }
+maven-publish = { id = "com.vanniktech.maven.publish", version.ref = "maven-publish" }
+jib = { id = "com.google.cloud.tools.jib", version.ref = "jib" }
+spektr = { id = "org.khorum.oss.plugins.open.spektr", version.ref = "spektr-plugin" }

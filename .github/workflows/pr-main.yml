@@ -7,21 +7,20 @@ on:
       - 'main'
     types: [opened, synchronize, reopened]
 
-# Cancel in-progress runs for the same PR when new commits are pushed
 concurrency:
   group: pr-${{ github.event.pull_request.number }}
   cancel-in-progress: true
 
 jobs:
   build-check:
-    uses: violabs/public-cicd/.github/workflows/gradle-build.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       java-version: '21'
       build-tasks: 'classes testClasses'
 
   test-app:
     needs: build-check
-    uses: violabs/public-cicd/.github/workflows/gradle-unit-tests.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     permissions:
       contents: read
       pull-requests: write
@@ -35,17 +34,18 @@ jobs:
     needs: build-check
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up JDK 21
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           java-version: '21'
           distribution: 'temurin'
           cache: gradle
 
-      - name: Build Spektr Docker image
-        run: docker build -t spektr:local .
+      # Builds the same Jib image the release pushes (amd64 only, into the local Docker daemon).
+      - name: Build Spektr image with Jib
+        run: ./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64 --no-daemon
 
       - name: Build test-api JARs
         run: |
@@ -55,11 +55,57 @@ jobs:
       - name: Run haunted-house-tracker tests
         run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
 
+  # Builds the Maven Central publication locally (unsigned, nothing uploaded)
+  # so a broken POM or missing jar shows up here instead of on a release tag.
+  publish-dry-run:
+    name: Maven Central dry run
+    needs: build-check
+    permissions:
+      contents: read
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      mode: dry-run
+      module: ':app'
+      version-file: app/VERSION
+
+  check-publication:
+    name: Check publication files
+    needs: publish-dry-run
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download dry-run files
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: maven-dry-run-${{ needs.publish-dry-run.outputs.version }}
+          path: m2
+
+      - name: Check publication files
+        env:
+          VERSION: ${{ needs.publish-dry-run.outputs.version }}
+        run: |
+          set -euo pipefail
+          DIR="m2/org/khorum/oss/spektr/spektr-app/$VERSION"
+          ls -la "$DIR"
+          for suffix in .jar -sources.jar -javadoc.jar .pom .module; do
+            test -f "$DIR/spektr-app-$VERSION$suffix" || { echo "::error::missing spektr-app-$VERSION$suffix"; exit 1; }
+          done
+
   detekt-check:
     needs: build-check
-    uses: violabs/public-cicd/.github/workflows/gradle-detekt.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       java-version: '21'
+
+  # Runs after test-app so coverage data exists.
+  coverage-and-sonar:
+    name: Coverage Upload & SonarCloud
+    needs: test-app
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      sonar-enabled: true
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   notify-discord:
     name: Notify Discord
@@ -68,8 +114,9 @@ jobs:
       - test-app
       - test-examples
       - detekt-check
+      - coverage-and-sonar
     if: always()
-    uses: violabs/public-cicd/.github/workflows/notify-discord.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       runs-on: ubuntu-latest
       workflow_name: ${{ github.workflow }}
