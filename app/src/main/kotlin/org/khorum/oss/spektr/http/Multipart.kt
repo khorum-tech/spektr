@@ -3,10 +3,12 @@ package org.khorum.oss.spektr.http
 import org.eclipse.jetty.http.MultiPart
 import org.eclipse.jetty.http.MultiPartFormData
 import org.eclipse.jetty.io.Content
+import org.eclipse.jetty.util.Promise
 import java.io.Closeable
 import java.io.InputStream
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 
 /** Thrown when a request is not a readable `multipart/form-data` body. Answered with 400. */
@@ -23,10 +25,8 @@ class FormPart internal constructor(private val part: MultiPart.Part) {
 }
 
 /** The parts of a `multipart/form-data` body. Close it to delete any temporary files. */
-class MultipartForm internal constructor(private val parts: MultiPartFormData.Parts) : Closeable {
+class MultipartForm internal constructor(private val parts: MultiPartFormData.Parts) : Closeable by parts {
     fun first(name: String): FormPart? = parts.getFirst(name)?.let(::FormPart)
-
-    override fun close() = parts.close()
 }
 
 /** Reads `multipart/form-data` bodies. */
@@ -55,7 +55,9 @@ object Multipart {
             maxParts = MAX_PARTS
         }
         return try {
-            MultipartForm(parser.parse(Content.Source.from(request.body())).get())
+            val parts = CompletableFuture<MultiPartFormData.Parts>()
+            parser.parse(Content.Source.from(request.body()), Promise.Invocable.toPromise(parts))
+            MultipartForm(parts.get())
         } catch (e: ExecutionException) {
             val cause = e.cause ?: e
             if (cause.message?.contains("max", ignoreCase = true) == true) throw PayloadTooLargeException(maxPartBytes)

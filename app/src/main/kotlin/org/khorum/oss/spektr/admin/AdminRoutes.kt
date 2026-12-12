@@ -34,15 +34,15 @@ class AdminRoutes(
             request.route = AdminPaths.ADMIN_PREFIX
             return SpektrResponse.empty(UNAUTHORIZED, AdminAuth.WWW_AUTHENTICATE to AdminAuth.CHALLENGE)
         }
-        val action = when (request.path) {
-            UPLOAD -> ::upload
-            RELOAD -> ::reload
+        val action: () -> JarEndpointLoader.LoadResult = when (request.path) {
+            UPLOAD -> { { upload(request) } }
+            RELOAD -> loader::reloadAll
             else -> return null
         }
         request.route = request.path
         if (request.method != POST) return ErrorResponses.of(METHOD_NOT_ALLOWED, request).withHeader("Allow", POST)
         return try {
-            timed { action(request) }
+            timed(action)
         } catch (e: InvalidEndpointJarException) {
             log.warn("Rejected an endpoint JAR: {}", e.message, e.cause)
             SpektrResponse.json(UNPROCESSABLE, AdminError(e.message ?: "Invalid endpoint JAR"))
@@ -64,9 +64,6 @@ class AdminRoutes(
             if (part.fileName == null) throw BadMultipartException("The jar part must be a file")
             part.open().use(uploads::upload)
         }
-
-    @Suppress("UnusedParameter") // Same shape as upload, so both fit the action table.
-    private fun reload(request: SpektrRequest): JarEndpointLoader.LoadResult = loader.reloadAll()
 
     private fun timed(work: () -> JarEndpointLoader.LoadResult): SpektrResponse {
         val start = System.currentTimeMillis()

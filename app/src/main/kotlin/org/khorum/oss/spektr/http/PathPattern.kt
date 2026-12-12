@@ -26,10 +26,10 @@ class PathPattern private constructor(val pattern: String, private val elements:
                     element.name?.let { variables[it] = if (rest.isEmpty()) "" else "/" + rest.joinToString("/") }
                     return variables
                 }
-                else -> {
+                is Element.Segment -> {
                     val segment = segments.getOrNull(index) ?: return null
-                    val last = index == elements.lastIndex
-                    if (!element.matches(segment, last, variables)) return null
+                    val captured = element.capture(segment, last = index == elements.lastIndex) ?: return null
+                    variables.putAll(captured)
                 }
             }
         }
@@ -41,35 +41,36 @@ class PathPattern private constructor(val pattern: String, private val elements:
     override fun toString(): String = pattern
 
     private sealed interface Element {
-        fun matches(segment: String, last: Boolean, variables: MutableMap<String, String>): Boolean = false
+        /** One path segment; [capture] gives its variables when it matches, otherwise null. */
+        sealed interface Segment : Element {
+            fun capture(segment: String, last: Boolean): Map<String, String>?
+        }
 
-        data class Literal(val text: String) : Element {
-            override fun matches(segment: String, last: Boolean, variables: MutableMap<String, String>) =
-                segment == text
+        data class Literal(val text: String) : Segment {
+            override fun capture(segment: String, last: Boolean): Map<String, String>? =
+                if (segment == text) emptyMap() else null
         }
 
         /** A segment that is only `*`. */
-        data object Wildcard : Element {
-            override fun matches(segment: String, last: Boolean, variables: MutableMap<String, String>) =
-                last || segment.isNotEmpty()
+        data object Wildcard : Segment {
+            override fun capture(segment: String, last: Boolean): Map<String, String>? =
+                if (last || segment.isNotEmpty()) emptyMap() else null
         }
 
         /** A segment that is only `{name}` or `{name:regex}`. */
-        data class Capture(val name: String, val regex: Regex?) : Element {
-            override fun matches(segment: String, last: Boolean, variables: MutableMap<String, String>): Boolean {
-                if (segment.isEmpty()) return false
-                if (regex != null && !regex.matches(segment)) return false
-                variables[name] = segment
-                return true
+        data class Capture(val name: String, val regex: Regex?) : Segment {
+            override fun capture(segment: String, last: Boolean): Map<String, String>? = when {
+                segment.isEmpty() -> null
+                regex != null && !regex.matches(segment) -> null
+                else -> mapOf(name to segment)
             }
         }
 
         /** A segment mixing literals with `*`, `?` and variables. */
-        data class Mixed(val regex: Regex, val names: List<String>) : Element {
-            override fun matches(segment: String, last: Boolean, variables: MutableMap<String, String>): Boolean {
-                val result = regex.matchEntire(segment) ?: return false
-                names.forEachIndexed { i, name -> variables[name] = result.groups["$GROUP$i"]?.value.orEmpty() }
-                return true
+        data class Mixed(val regex: Regex, val names: List<String>) : Segment {
+            override fun capture(segment: String, last: Boolean): Map<String, String>? {
+                val result = regex.matchEntire(segment) ?: return null
+                return names.withIndex().associate { (i, name) -> name to result.groups["$GROUP$i"]?.value.orEmpty() }
             }
         }
 
