@@ -75,6 +75,14 @@ class AdminEndpointsIntegrationTest {
     }
 
     @Test
+    fun `an upload with a wrong token is read through, so the connection stays open for the 401`() {
+        val response = upload(Files.readAllBytes(TestJars.exampleJar), token = "not-the-token-at-all")
+
+        assertEquals(401, response.statusCode())
+        assertTrue(response.headers().allValues("Connection").none { it.equals("close", ignoreCase = true) })
+    }
+
+    @Test
     fun `reload with the token returns REST and SOAP counts`() {
         val response = server.post(RELOAD, "", "Authorization" to "Bearer $TOKEN")
 

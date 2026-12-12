@@ -22,7 +22,7 @@ import org.khorum.oss.spektr.utils.Loggable
  */
 class SpektrServer(
     val properties: SpektrProperties,
-    private val backend: HttpBackend = JettyBackend()
+    private val backend: HttpBackend = JettyBackend(maxUnreadBodyBytes = properties.admin.maxUploadSize.bytes)
 ) : AutoCloseable, Loggable {
     val catalog = EndpointCatalog()
     val loader = JarEndpointLoader(properties.endpointJarsDir, catalog, properties)
