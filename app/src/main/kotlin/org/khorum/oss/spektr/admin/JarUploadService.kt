@@ -58,7 +58,7 @@ class JarUploadService(
         return DataBufferUtils.write(limited(part.content()), staged, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
             .then(Mono.fromCallable { promote(staged) }.subscribeOn(Schedulers.boundedElastic()))
             // Remove the staged file before the error reaches the caller. A promoted file was already moved.
-            .onErrorResume { error -> Mono.fromRunnable<Void> { deleteQuietly(staged) }.then(Mono.error(error)) }
+            .onErrorResume { error -> Mono.fromCallable { deleteQuietly(staged) }.then(Mono.error(error)) }
             .doOnCancel { deleteQuietly(staged) }
     }
 
