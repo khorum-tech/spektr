@@ -47,6 +47,14 @@ jobs:
       - name: Build Spektr image with Jib
         run: ./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64 --no-daemon
 
+      # Report only for now: shows what the image carries, split into base-image packages and jars.
+      # Once Spring is out, set fail-on (e.g. CRITICAL,HIGH) to make findings block the PR.
+      - name: Scan Spektr image
+        uses: khorum-tech/public-cicd/.github/actions/trivy-image-scan@23c7a14861a8c97beed7f2233e0af7a8c9fdf589 # public-cicd feature/container-scan; repin to main once merged
+        with:
+          image-ref: spektr:local
+          report-name: trivy-spektr-pr
+
       - name: Build test-api JARs
         run: |
           ./gradlew :examples:haunted-house-tracker:test-api:jar \

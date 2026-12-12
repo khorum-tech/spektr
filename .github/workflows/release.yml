@@ -17,6 +17,9 @@ run-name: Release ${{ github.ref_name }} by ${{ github.actor }}
 # Nothing after a failed step runs, so "latest", the release notes and the bump only move once
 # the image was tested and Central took the release.
 #
+# If a release stops partway, run the Republish workflow with the tag (e.g. v1.1.0). It checks
+# what is already out and redoes only the missing steps; it never uploads to Central twice.
+#
 # The Docker jobs run in the "docker-hub" environment and the Central job in "maven-central", so
 # their protection rules (required reviewers, allowed tags) decide who can release.
 # The shared steps live in khorum-tech/public-cicd, pinned to a reviewed commit. To move to a
@@ -79,18 +82,17 @@ jobs:
       DOCKER_REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
       DOCKER_REGISTRY_TOKEN: ${{ secrets.DOCKER_REGISTRY_TOKEN }}
     steps:
-      - name: Check Docker Hub secrets
-        run: |
-          missing=""
-          [ -n "$DOCKER_REGISTRY_USERNAME" ] || missing="$missing DOCKER_REGISTRY_USERNAME"
-          [ -n "$DOCKER_REGISTRY_TOKEN" ] || missing="$missing DOCKER_REGISTRY_TOKEN"
-          if [ -n "$missing" ]; then
-            echo "::error::Missing Docker Hub secrets:$missing"
-            exit 1
-          fi
-
       - name: Checkout tag
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # Fails before the build when the secrets are missing, padded with spaces, rejected by
+      # Docker Hub, or not allowed to push to khorum/spektr, and says which.
+      - name: Check Docker Hub credentials
+        uses: ./.github/actions/docker-hub-preflight
+        with:
+          repository: khorum/spektr
+          username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+          token: ${{ secrets.DOCKER_REGISTRY_TOKEN }}
 
       - name: Setup Java & Gradle
         uses: khorum-tech/public-cicd/.github/actions/setup-java-gradle@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)

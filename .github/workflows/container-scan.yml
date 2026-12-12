@@ -1,0 +1,25 @@
+name: Container Scan
+run-name: Container scan by ${{ github.actor }}
+
+# Scans the published image (docker.io/khorum/spektr:latest) with Trivy every Monday and on
+# demand, since new CVEs appear without any code change. Findings go to the Security tab and the
+# run summary, split into base-image packages and jars. Report only for now; pull requests scan
+# the freshly built image in pr-main.yml.
+on:
+  schedule:
+    - cron: '0 3 * * 1'
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  scan:
+    permissions:
+      actions: read
+      contents: read
+      security-events: write
+    uses: khorum-tech/public-cicd/.github/workflows/container-scan.yml@23c7a14861a8c97beed7f2233e0af7a8c9fdf589 # public-cicd feature/container-scan; repin to main once merged
+    with:
+      image-ref: docker.io/khorum/spektr:latest
+      upload-sarif: true
+      sarif-category: spektr-image
