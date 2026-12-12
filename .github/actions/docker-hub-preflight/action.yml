@@ -1,0 +1,74 @@
+name: Docker Hub credential check
+description: >
+  Checks DOCKER_REGISTRY_USERNAME and DOCKER_REGISTRY_TOKEN before anything is built or pushed:
+  both set, no stray spaces or line breaks, accepted by Docker Hub, and allowed to push to the
+  repository. Fails with a message that says which of these is wrong. Never prints the secrets.
+
+inputs:
+  repository:
+    description: 'Docker Hub repository to push to, e.g. khorum/spektr'
+    required: true
+  username:
+    description: 'Docker Hub user name (pass secrets.DOCKER_REGISTRY_USERNAME)'
+    required: false
+    default: ''
+  token:
+    description: 'Docker Hub access token (pass secrets.DOCKER_REGISTRY_TOKEN)'
+    required: false
+    default: ''
+
+runs:
+  using: composite
+  steps:
+    - name: Check Docker Hub credentials
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        DH_USERNAME: ${{ inputs.username }}
+        DH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        fail() { echo "::error title=Docker Hub credentials::$1"; echo "- **Docker Hub:** $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+        missing=""
+        [ -n "$DH_USERNAME" ] || missing="$missing DOCKER_REGISTRY_USERNAME"
+        [ -n "$DH_TOKEN" ] || missing="$missing DOCKER_REGISTRY_TOKEN"
+        [ -z "$missing" ] || fail "Missing secrets:$missing. Add them to the repository, the organization or the docker-hub environment."
+
+        for name in DH_USERNAME DH_TOKEN; do
+          value="${!name}"
+          trimmed="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [ "$value" != "$trimmed" ]; then
+            label=DOCKER_REGISTRY_USERNAME; [ "$name" = DH_TOKEN ] && label=DOCKER_REGISTRY_TOKEN
+            fail "$label starts or ends with a space or line break. Save it again without them."
+          fi
+        done
+
+        # Ask Docker Hub's token service for pull and push on the repository. A 401 means the user
+        # name or token is wrong (or the token was revoked or expired). A token that comes back
+        # without "push" signs in but can't push there (a read-only token, or an account without
+        # write access to that namespace).
+        body="$(mktemp)"
+        code="$(curl -sS -o "$body" -w '%{http_code}' -u "$DH_USERNAME:$DH_TOKEN" \
+          "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${REPOSITORY}:pull,push")" || code="000"
+        case "$code" in
+          200) ;;
+          401) rm -f "$body"; fail "Docker Hub rejected the user name or token. Check that DOCKER_REGISTRY_USERNAME is the Docker Hub account name and DOCKER_REGISTRY_TOKEN is a current access token for that account." ;;
+          *) rm -f "$body"; fail "Docker Hub's token service answered HTTP $code. Try again later." ;;
+        esac
+
+        jwt="$(jq -r '.token // .access_token // empty' "$body")"
+        rm -f "$body"
+        payload="$(printf '%s' "$jwt" | cut -d. -f2 | tr '_-' '/+')"
+        while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="${payload}="; done
+        actions="$(printf '%s' "$payload" | base64 -d 2>/dev/null \
+          | jq -r --arg repo "$REPOSITORY" '[.access[]? | select(.name == $repo) | .actions[]] | join(",")' 2>/dev/null || true)"
+
+        if [ -z "$actions" ] && [ -z "$payload" ]; then
+          echo "::warning::Docker Hub accepted the credentials but its token could not be read, so push access was not checked."
+          exit 0
+        fi
+        case ",$actions," in
+          *,push,*) echo "Docker Hub accepts the credentials and allows push to $REPOSITORY." ;;
+          *) fail "The credentials sign in, but Docker Hub only allows '${actions:-nothing}' on $REPOSITORY, not push. Use a Read & Write access token for an account that can push to $REPOSITORY." ;;
+        esac

@@ -1,0 +1,345 @@
+name: Republish
+run-name: Republish ${{ inputs.tag }}${{ inputs.check-only && ' (check only)' || '' }} by ${{ github.actor }}
+
+# Finishes a release that stopped partway. Run it by hand from the Actions tab (on main) with the
+# release tag, e.g. v1.1.0. It looks at what is already out and redoes only what is missing:
+#
+#   Docker image X.Y.Z   pushed with Jib from the tag, unless docker.io/khorum/spektr:X.Y.Z exists.
+#   Smoke test           the example tests run against that image's digest whenever Central or
+#                        "latest" still has to move.
+#   Maven Central        published from the tag only if repo1.maven.org has no spektr-app X.Y.Z.
+#                        Central versions can't be replaced, so it never uploads one twice.
+#   latest               pointed at the tested digest, once Central has the release, and only
+#                        when the tag is the newest release tag (an old tag never moves latest).
+#   GitHub release       created if missing; an existing one is left alone.
+#   app/VERSION on main  bumped to the next patch only if it still reads X.Y.Z.
+#
+# "Check only" lists the plan and checks the Docker Hub credentials without changing anything.
+# Run that first after fixing a secret.
+#
+# The build always uses the tag's sources; only this workflow file comes from main. The Docker
+# jobs run in the "docker-hub" environment and Central in "maven-central", so their rules must
+# allow main. It shares release.yml's concurrency group, so it waits for a running release.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Release tag to finish, e.g. v1.1.0'
+        required: true
+        type: string
+      check-only:
+        description: 'Only show what would run and check the Docker Hub credentials'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+env:
+  IMAGE: docker.io/khorum/spektr
+  REPOSITORY: khorum/spektr
+
+jobs:
+  verify-tag:
+    uses: khorum-tech/public-cicd/.github/workflows/release-verify-tag.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      version-file: app/VERSION
+      tag: ${{ inputs.tag }}
+
+  plan:
+    name: Check what is already published
+    needs: verify-tag
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      central: ${{ steps.check.outputs.central }}
+      image-digest: ${{ steps.check.outputs.image-digest }}
+      latest-done: ${{ steps.check.outputs.latest-done }}
+      newest: ${{ steps.check.outputs.newest }}
+      docker-work: ${{ steps.check.outputs.docker-work }}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      TAG: ${{ needs.verify-tag.outputs.tag }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Look at Central, Docker Hub, the GitHub release and main
+        id: check
+        run: |
+          set -euo pipefail
+          digest_of() {
+            docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true
+          }
+
+          pom="https://repo1.maven.org/maven2/org/khorum/oss/spektr/spektr-app/$VERSION/spektr-app-$VERSION.pom"
+          code="$(curl -s -o /dev/null -w '%{http_code}' "$pom" || echo 000)"
+          case "$code" in
+            200) central=published ;;
+            404) central=missing ;;
+            *) echo "::error::repo1.maven.org answered HTTP $code for $pom; can't tell whether Central has $VERSION."; exit 1 ;;
+          esac
+
+          image="$(digest_of "$IMAGE:$VERSION")"
+          latest="$(digest_of "$IMAGE:latest")"
+
+          newest_tag="$(git ls-remote --tags --refs "https://github.com/$GH_REPO.git" 'v*' \
+            | sed 's#.*refs/tags/##' | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1)"
+          newest=false; [ "$newest_tag" = "$TAG" ] && newest=true
+
+          latest_done=true
+          if [ "$newest" = true ] && { [ -z "$image" ] || [ "$latest" != "$image" ]; }; then latest_done=false; fi
+
+          docker_work=false
+          if [ -z "$image" ] || [ "$latest_done" = false ]; then docker_work=true; fi
+
+          release=missing
+          gh api "repos/$GH_REPO/releases/tags/$TAG" >/dev/null 2>&1 && release=exists
+          main_version="$(gh api "repos/$GH_REPO/contents/app/VERSION?ref=main" -H 'Accept: application/vnd.github.raw' | tr -d '[:space:]')"
+          bump=no; [ "${main_version%-SNAPSHOT}" = "$VERSION" ] && bump=yes
+
+          {
+            echo "central=$central"
+            echo "image-digest=$image"
+            echo "latest-done=$latest_done"
+            echo "newest=$newest"
+            echo "docker-work=$docker_work"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "### Republish $TAG"
+            echo "| Step | Now | Republish will |"
+            echo "|---|---|---|"
+            echo "| Docker $IMAGE:$VERSION | ${image:-not pushed} | $([ -z "$image" ] && echo push it || echo leave it) |"
+            echo "| Maven Central spektr-app $VERSION | $central | $([ "$central" = missing ] && echo "publish it after the smoke test" || echo leave it) |"
+            echo "| Docker latest | ${latest:-none} | $([ "$latest_done" = false ] && echo "point it at $VERSION" || { [ "$newest" = true ] && echo leave it || echo "leave it ($newest_tag is newer)"; }) |"
+            echo "| GitHub release $TAG | $release | $([ "$release" = missing ] && echo create it || echo leave it) |"
+            echo "| app/VERSION on main | $main_version | $([ "$bump" = yes ] && echo bump to the next patch || echo leave it) |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  # Runs before anything touches Docker Hub, and on its own in check-only mode.
+  docker-credentials:
+    name: Check Docker Hub credentials
+    needs: plan
+    if: inputs.check-only || needs.plan.outputs.docker-work == 'true'
+    runs-on: ubuntu-latest
+    environment: docker-hub
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout this workflow's commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check Docker Hub credentials
+        uses: ./.github/actions/docker-hub-preflight
+        with:
+          repository: khorum/spektr
+          username: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+          token: ${{ secrets.DOCKER_REGISTRY_TOKEN }}
+
+  docker-push:
+    name: Push Docker image (version tag)
+    needs: [ verify-tag, plan, docker-credentials ]
+    if: ${{ !inputs.check-only && needs.plan.outputs.image-digest == '' }}
+    runs-on: ubuntu-latest
+    environment: docker-hub
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.digest.outputs.digest }}
+    env:
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DOCKER_REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+      DOCKER_REGISTRY_TOKEN: ${{ secrets.DOCKER_REGISTRY_TOKEN }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+
+      - name: Setup Java & Gradle
+        uses: khorum-tech/public-cicd/.github/actions/setup-java-gradle@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+        with:
+          java-version: '21'
+
+      - name: Build & push image with Jib (multi-arch)
+        run: ./gradlew :app:jib --no-daemon
+
+      - name: Read pushed digest
+        id: digest
+        run: |
+          set -euo pipefail
+          digest="$(cat app/build/jib-image.digest)"
+          case "$digest" in
+            sha256:*) ;;
+            *) echo "::error::Jib reported no digest"; exit 1 ;;
+          esac
+          echo "digest=$digest" >> "$GITHUB_OUTPUT"
+          echo "Pushed $IMAGE:$VERSION as $digest" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Check the registry tag points at that digest
+        env:
+          DIGEST: ${{ steps.digest.outputs.digest }}
+        run: |
+          set -euo pipefail
+          echo "$DOCKER_REGISTRY_TOKEN" | docker login docker.io -u "$DOCKER_REGISTRY_USERNAME" --password-stdin
+          remote="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          docker logout docker.io
+          if [ "$remote" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:$VERSION is $remote, expected $DIGEST"
+            exit 1
+          fi
+
+  # Tests the image by digest (just pushed, or already there) before Central or latest moves.
+  docker-smoke:
+    name: Smoke test image
+    needs: [ verify-tag, plan, docker-credentials, docker-push ]
+    if: >-
+      ${{ always() && !cancelled() && !inputs.check-only
+      && needs.plan.result == 'success'
+      && (needs.docker-credentials.result == 'success' || needs.docker-credentials.result == 'skipped')
+      && (needs.docker-push.result == 'success' || needs.docker-push.result == 'skipped')
+      && (needs.plan.outputs.central == 'missing' || needs.plan.outputs.latest-done == 'false') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    outputs:
+      digest: ${{ steps.pull.outputs.digest }}
+    env:
+      DIGEST: ${{ needs.docker-push.outputs.digest || needs.plan.outputs.image-digest }}
+    steps:
+      - name: Checkout tag
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.verify-tag.outputs.tag }}
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          java-version: '21'
+          distribution: 'temurin'
+          cache: gradle
+
+      - name: Pull image by digest
+        id: pull
+        run: |
+          set -euo pipefail
+          case "$DIGEST" in
+            sha256:*) ;;
+            *) echo "::error::No image digest to test"; exit 1 ;;
+          esac
+          docker pull "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" spektr:local
+          echo "digest=$DIGEST" >> "$GITHUB_OUTPUT"
+
+      - name: Build test-api JARs
+        run: |
+          ./gradlew :examples:haunted-house-tracker:test-api:jar \
+                    :examples:ghost-book:test-api:jar
+
+      - name: Run example tests against the image
+        run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
+
+  publish:
+    needs: [ verify-tag, plan, docker-smoke ]
+    if: ${{ always() && !cancelled() && !inputs.check-only && needs.plan.outputs.central == 'missing' && needs.docker-smoke.result == 'success' }}
+    permissions:
+      contents: read
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      mode: release
+      module: ':app'
+      version-file: app/VERSION
+      require-secrets: true
+      environment: maven-central
+      ref: ${{ needs.verify-tag.outputs.tag }}
+    secrets:
+      MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+      MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+      GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+      GPG_SIGNING_PASSWORD: ${{ secrets.GPG_SIGNING_PASSWORD }}
+      VERSION_BOT_PRIVATE_KEY: ${{ secrets.VERSION_BOT_PRIVATE_KEY }}
+
+  promote-latest:
+    name: Point latest at the tested image
+    needs: [ verify-tag, plan, docker-smoke, publish ]
+    if: >-
+      ${{ always() && !cancelled() && !inputs.check-only
+      && needs.plan.outputs.latest-done == 'false'
+      && needs.docker-smoke.result == 'success'
+      && (needs.plan.outputs.central == 'published' || needs.publish.outputs.maven-central == 'published') }}
+    runs-on: ubuntu-latest
+    environment: docker-hub
+    permissions:
+      contents: read
+    env:
+      DIGEST: ${{ needs.docker-smoke.outputs.digest }}
+      VERSION: ${{ needs.verify-tag.outputs.version }}
+      DOCKER_REGISTRY_USERNAME: ${{ secrets.DOCKER_REGISTRY_USERNAME }}
+      DOCKER_REGISTRY_TOKEN: ${{ secrets.DOCKER_REGISTRY_TOKEN }}
+    steps:
+      - name: Check the version tag still points at the tested digest
+        run: |
+          set -euo pipefail
+          echo "$DOCKER_REGISTRY_TOKEN" | docker login docker.io -u "$DOCKER_REGISTRY_USERNAME" --password-stdin
+          remote="$(docker buildx imagetools inspect "$IMAGE:$VERSION" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          if [ "$remote" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:$VERSION moved to $remote since it was tested ($DIGEST); not promoting latest"
+            exit 1
+          fi
+
+      - name: Tag the tested digest as latest
+        run: docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE@$DIGEST"
+
+      - name: Check latest points at the tested digest
+        run: |
+          set -euo pipefail
+          latest="$(docker buildx imagetools inspect "$IMAGE:latest" --format '{{json .Manifest.Digest}}' | tr -d '"')"
+          docker logout docker.io
+          if [ "$latest" != "$DIGEST" ]; then
+            echo "::error::$IMAGE:latest is $latest, expected $DIGEST"
+            exit 1
+          fi
+          echo "$IMAGE:latest now points at $DIGEST ($VERSION)" >> "$GITHUB_STEP_SUMMARY"
+
+  github-release:
+    needs: [ verify-tag, plan, publish, promote-latest ]
+    if: >-
+      ${{ always() && !cancelled() && !inputs.check-only
+      && (needs.plan.outputs.central == 'published' || needs.publish.outputs.maven-central == 'published')
+      && (needs.promote-latest.result == 'success' || needs.promote-latest.result == 'skipped') }}
+    permissions:
+      contents: write
+    uses: khorum-tech/public-cicd/.github/workflows/github-release.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      tag: ${{ needs.verify-tag.outputs.tag }}
+
+  bump-version:
+    needs: [ verify-tag, plan, publish, promote-latest ]
+    if: >-
+      ${{ always() && !cancelled() && !inputs.check-only
+      && (needs.plan.outputs.central == 'published' || needs.publish.outputs.maven-central == 'published')
+      && (needs.promote-latest.result == 'success' || needs.promote-latest.result == 'skipped') }}
+    permissions:
+      contents: write
+    uses: khorum-tech/public-cicd/.github/workflows/version-bump.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      version-file: app/VERSION
+      bump-type: patch
+      ref: main
+      only-if-version: ${{ needs.verify-tag.outputs.version }}
+
+  notify-discord:
+    name: Notify Discord
+    needs: [ verify-tag, plan, docker-credentials, docker-push, docker-smoke, publish, promote-latest, github-release, bump-version ]
+    if: ${{ always() && !inputs.check-only }}
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    with:
+      runs-on: ubuntu-latest
+      workflow_name: ${{ github.workflow }}
+      build_result: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.bump-version.result == 'success' && 'success' || 'failure' }}
+      version: ${{ needs.verify-tag.outputs.version || '' }}
+      custom_description: ${{ !contains(needs.*.result, 'failure') && !contains(needs.*.result, 'cancelled') && needs.bump-version.result == 'success' && 'Republished the missing release steps' || 'Republish failed, see the run for which step stopped it' }}
+    secrets:
+      DISCORD_WEBHOOK_URL: ${{ secrets.PUBLIC_RELEASE_DISCORD_WEBHOOK }}
