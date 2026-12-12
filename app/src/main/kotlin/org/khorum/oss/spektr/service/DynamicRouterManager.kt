@@ -3,7 +3,8 @@ package org.khorum.oss.spektr.service
 import org.khorum.oss.spektr.dsl.rest.DynamicRequest
 import org.khorum.oss.spektr.dsl.rest.DynamicResponse
 import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
-import org.khorum.oss.spektr.utils.Loggable
+import org.khorum.oss.spektr.logging.PayloadLogger
+import org.khorum.oss.spektr.logging.RequestLoggingFilter
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.http.MediaType
@@ -17,78 +18,72 @@ import org.springframework.web.reactive.function.server.bodyToMono
 import org.springframework.web.util.pattern.PathPatternParser
 import reactor.core.publisher.Mono
 import tools.jackson.databind.ObjectMapper
-import java.util.concurrent.atomic.AtomicReference
 
 @Component
 @ConditionalOnProperty(name = ["spektr.rest.enabled"], havingValue = "true", matchIfMissing = true)
 class DynamicRouterManager(
-    private val objectMapper: ObjectMapper
-) : Loggable {
-    private val registry = AtomicReference<List<RestEndpointDefinition>>(emptyList())
+    private val objectMapper: ObjectMapper,
+    private val catalog: EndpointCatalog,
+    private val payloadLogger: PayloadLogger = PayloadLogger()
+) {
 
-    fun updateEndpoints(definitions: List<RestEndpointDefinition>) {
-        registry.set(definitions)
-    }
-
-    // Single catch-all controller that dispatches to dynamic handlers
+    // Single catch-all route that dispatches to the endpoints of the current generation.
     @Bean
     fun dynamicRouterFunction(): RouterFunction<ServerResponse> {
         return RouterFunction { request ->
-            log.debug("Incoming request: {} {}", request.method(), request.path())
-
-            val matched = registry.get().find { endpoint ->
-                endpoint.method.name == request.method().name()
-                    && pathMatches(endpoint.path, request.path())
+            val generation = catalog.acquire()
+            val matched = generation.rest.find { endpoint ->
+                endpoint.method.name == request.method().name() && pathMatches(endpoint.path, request.path())
             }
 
-            if (matched != null) {
-                log.info("Matched endpoint: {} {} -> {}", matched.method, matched.path, request.path())
-                Mono.just(HandlerFunction { req -> handleMatchedRequest(req, matched) })
-            } else {
-                log.debug("No matching endpoint for: {} {}", request.method(), request.path())
+            if (matched == null) {
+                generation.release()
                 Mono.empty()
+            } else {
+                val route = "${matched.method} ${matched.path}"
+                request.attributes()[RequestLoggingFilter.ROUTE_ATTRIBUTE] = route
+                Mono.just(HandlerFunction { req ->
+                    handleMatchedRequest(req, matched, route).doFinally { generation.release() }
+                })
             }
         }
     }
 
-    private fun handleMatchedRequest(req: ServerRequest, endpoint: RestEndpointDefinition): Mono<ServerResponse> {
+    private fun handleMatchedRequest(
+        req: ServerRequest,
+        endpoint: RestEndpointDefinition,
+        route: String
+    ): Mono<ServerResponse> {
         return req.bodyToMono<String>()
             .defaultIfEmpty("")
             .flatMap { body ->
                 val dynamicReq = toDynamicRequest(req, endpoint.path, body.ifEmpty { null })
-                logRequestDetails(dynamicReq, body)
+                val correlationId = req.attribute(RequestLoggingFilter.CORRELATION_ID_ATTRIBUTE).orElse(null)?.toString()
+                payloadLogger.request(
+                    route, correlationId, req.path(), dynamicReq.queryParams, dynamicReq.headers, dynamicReq.body
+                )
 
                 val dynamicResp = endpoint.handler.handle(dynamicReq)
-                log.info("Returning response: status={}, body type={}",
-                    dynamicResp.status, dynamicResp.body?.javaClass?.simpleName ?: "null")
-                log.debug("Response body: {}", dynamicResp.body)
+                val responseBody = responseBody(dynamicResp.body)
+                payloadLogger.response(route, correlationId, dynamicResp.status, responseBody)
 
-                buildServerResponse(dynamicResp)
+                buildServerResponse(dynamicResp, responseBody)
             }
     }
 
-    private fun logRequestDetails(req: DynamicRequest, body: String) {
-        if (req.pathVariables.isNotEmpty()) log.info("Path variables: {}", req.pathVariables)
-        if (req.queryParams.isNotEmpty()) log.info("Query params: {}", req.queryParams)
-        if (body.isNotEmpty()) {
-            log.info("Request body: {} bytes", body.length)
-            log.debug("Request body content:\n{}", body)
-        }
-        log.debug("Headers: {}", req.headers.keys)
+    private fun responseBody(body: Any?): String? = when (body) {
+        null -> null
+        is String -> body
+        else -> objectMapper.writeValueAsString(body)
     }
 
-    private fun buildServerResponse(resp: DynamicResponse): Mono<ServerResponse> {
+    private fun buildServerResponse(resp: DynamicResponse, body: String?): Mono<ServerResponse> {
         val builder = ServerResponse.status(resp.status)
         resp.headers.forEach { (k, v) -> builder.header(k, v) }
-        return when (val body = resp.body) {
-            null -> builder.build()
-            is String -> builder.contentType(MediaType.APPLICATION_JSON).bodyValue(body)
-            else -> builder.contentType(MediaType.APPLICATION_JSON).bodyValue(objectMapper.writeValueAsString(body))
-        }
+        return if (body == null) builder.build() else builder.contentType(MediaType.APPLICATION_JSON).bodyValue(body)
     }
 
     private fun pathMatches(pattern: String, actual: String): Boolean {
-        // Implement Ant-style or Spring PathPattern matching
         val pathPattern = PathPatternParser().parse(pattern)
         return pathPattern.matches(PathContainer.parsePath(actual))
     }

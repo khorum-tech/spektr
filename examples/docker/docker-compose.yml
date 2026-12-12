@@ -15,8 +15,8 @@ services:
       - SPEKTR_REST_ENABLED=true
       - SPEKTR_SOAP_ENABLED=true
     volumes:
-      # Mount local endpoint JARs for testing
-      - ./endpoint-jars:/app/endpoint-jars
+      # Mount local endpoint JARs for testing. Spektr only reads them, so the mount is read-only.
+      - ./endpoint-jars:/app/endpoint-jars:ro
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/actuator/health"]
       interval: 10s

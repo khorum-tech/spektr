@@ -14,7 +14,7 @@ jobs:
     permissions:
       contents: write
       actions: write
-    uses: khorum-tech/public-cicd/.github/workflows/release-create.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/release-create.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       version-file: app/VERSION
       publish-workflow: release.yml

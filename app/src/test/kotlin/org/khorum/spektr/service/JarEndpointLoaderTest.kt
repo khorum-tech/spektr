@@ -1,92 +1,126 @@
 package org.khorum.spektr.service
 
 import org.junit.jupiter.api.Test
-import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
-import org.khorum.oss.spektr.dsl.soap.SoapEndpointDefinition
-import org.khorum.oss.spektr.service.DynamicRouterManager
+import org.junit.jupiter.api.assertThrows
+import org.junit.jupiter.api.io.TempDir
+import org.khorum.oss.spektr.config.SpektrProperties
+import org.khorum.oss.spektr.service.EndpointCatalog
+import org.khorum.oss.spektr.service.EndpointLoadException
+import org.khorum.oss.spektr.service.InvalidEndpointJarException
 import org.khorum.oss.spektr.service.JarEndpointLoader
-import org.khorum.oss.spektr.service.SoapRouterManager
-import org.mockito.kotlin.argumentCaptor
-import org.mockito.kotlin.mock
-import org.mockito.kotlin.verify
+import org.khorum.spektr.support.TestJars
+import java.nio.file.Files
+import java.nio.file.Path
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class JarEndpointLoaderTest {
 
-    private val testJarDirectory = "../examples/docker/endpoint-jars"
+    @TempDir
+    lateinit var tempDir: Path
+
+    private val catalog = EndpointCatalog()
+
+    private fun loader(dir: Path, properties: SpektrProperties = SpektrProperties()) =
+        JarEndpointLoader(dir.toString(), catalog, properties)
+
+    private fun copyExampleJar(dir: Path): Path =
+        Files.copy(TestJars.exampleJar, dir.resolve(TestJars.exampleJar.fileName))
 
     @Test
-    fun `loader loads REST endpoints from valid JAR directory`() {
-        val routerManager = mock<DynamicRouterManager>()
-        val loader = JarEndpointLoader(testJarDirectory, routerManager = routerManager)
+    fun `reload publishes REST and SOAP endpoints together`() {
+        val result = loader(TestJars.exampleJarDir).reloadAll()
 
-        loader.reloadAll()
-
-        val captor = argumentCaptor<List<RestEndpointDefinition>>()
-        verify(routerManager).updateEndpoints(captor.capture())
-
-        val endpoints = captor.firstValue
-        assertTrue(endpoints.isNotEmpty(), "Should load at least one REST endpoint")
-    }
-
-    @Test
-    fun `loader loads SOAP endpoints from valid JAR directory`() {
-        val soapRouterManager = mock<SoapRouterManager>()
-        val loader = JarEndpointLoader(testJarDirectory, soapRouterManager = soapRouterManager)
-
-        loader.reloadAll()
-
-        val captor = argumentCaptor<List<SoapEndpointDefinition>>()
-        verify(soapRouterManager).updateEndpoints(captor.capture())
-
-        val endpoints = captor.firstValue
-        assertTrue(endpoints.isNotEmpty(), "Should load at least one SOAP endpoint")
-    }
-
-    @Test
-    fun `loader loads both REST and SOAP endpoints`() {
-        val routerManager = mock<DynamicRouterManager>()
-        val soapRouterManager = mock<SoapRouterManager>()
-        val loader = JarEndpointLoader(testJarDirectory, routerManager, soapRouterManager)
-
-        val result = loader.reloadAll()
-
+        val generation = catalog.current()
         assertTrue(result.count > 0, "Should load REST endpoints")
         assertTrue(result.soapCount > 0, "Should load SOAP endpoints")
         assertTrue(result.jars > 0, "Should process JARs")
+        assertEquals(result.count, generation.rest.size)
+        assertEquals(result.soapCount, generation.soap.size)
+        assertEquals(result.generation, generation.id)
     }
 
     @Test
-    fun `loader handles missing directory gracefully`() {
-        val loader = JarEndpointLoader("/nonexistent/path")
+    fun `reload of a missing directory serves no endpoints`() {
+        val result = loader(tempDir.resolve("missing")).reloadAll()
 
-        val result = loader.reloadAll()
-
-        assertEquals(0, result.count, "Should return zero REST endpoints for missing directory")
-        assertEquals(0, result.soapCount, "Should return zero SOAP endpoints for missing directory")
-        assertEquals(0, result.jars, "Should return zero jars for missing directory")
+        assertEquals(0, result.count)
+        assertEquals(0, result.soapCount)
+        assertEquals(0, result.jars)
+        assertTrue(catalog.current().rest.isEmpty())
     }
 
     @Test
-    fun `loader works without REST router manager`() {
-        val soapRouterManager = mock<SoapRouterManager>()
-        val loader = JarEndpointLoader(testJarDirectory, soapRouterManager = soapRouterManager)
+    fun `failed reload keeps serving the previous generation`() {
+        copyExampleJar(tempDir)
+        val loader = loader(tempDir)
+        loader.reloadAll()
+        val served = catalog.current()
 
-        val result = loader.reloadAll()
+        TestJars.brokenModuleJar(tempDir.resolve("broken.jar"))
 
-        assertEquals(0, result.count, "REST count should be zero when router manager is absent")
-        assertTrue(result.soapCount >= 0, "SOAP endpoints should still be loaded")
+        assertThrows<EndpointLoadException> { loader.reloadAll() }
+        assertSame(served, catalog.current(), "The previous generation should still be served")
+        assertFalse(served.closed, "The previous generation's class loader should stay open")
     }
 
     @Test
-    fun `loader works without SOAP router manager`() {
-        val routerManager = mock<DynamicRouterManager>()
-        val loader = JarEndpointLoader(testJarDirectory, routerManager = routerManager)
+    fun `startup with a broken JAR serves no endpoints instead of failing`() {
+        TestJars.brokenModuleJar(tempDir.resolve("broken.jar"))
 
-        val result = loader.reloadAll()
+        loader(tempDir).init()
 
-        assertTrue(result.count > 0, "REST endpoints should still be loaded")
-        assertEquals(0, result.soapCount, "SOAP count should be zero when soap router manager is absent")
+        assertTrue(catalog.current().rest.isEmpty())
+    }
+
+    @Test
+    fun `reload closes the replaced generation only after its requests finish`() {
+        copyExampleJar(tempDir)
+        val loader = loader(tempDir)
+        loader.reloadAll()
+        val first = catalog.acquire()
+
+        loader.reloadAll()
+        assertFalse(first.closed, "A generation with a request in flight must stay open")
+
+        first.release()
+        assertTrue(first.closed, "The replaced generation closes once its last request is done")
+    }
+
+    @Test
+    fun `admin JAR directory is loaded only when admin is enabled`() {
+        val adminDir = tempDir.resolve("admin")
+        val enabled = SpektrProperties(admin = SpektrProperties.AdminProperties(enabled = true, dir = adminDir.toString()))
+
+        assertEquals(listOf(tempDir), loader(tempDir).jarDirectories())
+        assertEquals(listOf(tempDir, adminDir.resolve("jars")), loader(tempDir, enabled).jarDirectories())
+    }
+
+    @Test
+    fun `validate counts the modules of a valid endpoint JAR`() {
+        assertTrue(loader(tempDir).validate(TestJars.exampleJar) > 0)
+    }
+
+    @Test
+    fun `validate rejects a file that is not a JAR`() {
+        val notAJar = Files.writeString(tempDir.resolve("notes.jar"), "plain text")
+
+        assertThrows<InvalidEndpointJarException> { loader(tempDir).validate(notAJar) }
+    }
+
+    @Test
+    fun `validate rejects a JAR without an EndpointModule service file`() {
+        val jar = TestJars.jarWithoutServiceEntry(tempDir.resolve("plain.jar"))
+
+        assertThrows<InvalidEndpointJarException> { loader(tempDir).validate(jar) }
+    }
+
+    @Test
+    fun `validate rejects a JAR whose module can't be created`() {
+        val jar = TestJars.brokenModuleJar(tempDir.resolve("broken.jar"))
+
+        assertThrows<InvalidEndpointJarException> { loader(tempDir).validate(jar) }
     }
 }

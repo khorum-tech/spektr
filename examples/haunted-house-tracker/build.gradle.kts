@@ -51,7 +51,9 @@ tasks.register<Exec>("buildSpektrImage") {
             .redirectErrorStream(true)
             .start()
 
-        process.inputStream.read().toString().isEmpty()
+        val output = process.inputStream.bufferedReader().readText()
+        process.waitFor()
+        output.isBlank()
     }
 }
 

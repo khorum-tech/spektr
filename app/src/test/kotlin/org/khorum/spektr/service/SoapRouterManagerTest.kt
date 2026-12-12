@@ -4,6 +4,8 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 import org.khorum.oss.spektr.dsl.soap.SoapEndpointDefinition
 import org.khorum.oss.spektr.dsl.soap.SoapResponse
+import org.khorum.oss.spektr.service.EndpointCatalog
+import org.khorum.oss.spektr.service.EndpointGeneration
 import org.khorum.oss.spektr.service.SoapRouterManager
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
 import org.springframework.mock.web.server.MockServerWebExchange
@@ -14,9 +16,16 @@ class SoapRouterManagerTest {
 
     private lateinit var soapRouterManager: SoapRouterManager
 
+    private val catalog = EndpointCatalog()
+    private var generationId = 0L
+
+    private fun publish(endpoints: List<SoapEndpointDefinition>) {
+        catalog.publish(EndpointGeneration(++generationId, emptyList(), endpoints))
+    }
+
     @BeforeEach
     fun setUp() {
-        soapRouterManager = SoapRouterManager()
+        soapRouterManager = SoapRouterManager(catalog)
     }
 
     @Test
@@ -27,7 +36,7 @@ class SoapRouterManagerTest {
             }
         )
 
-        soapRouterManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/test")
@@ -50,7 +59,7 @@ class SoapRouterManagerTest {
             }
         )
 
-        soapRouterManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/test")
@@ -71,7 +80,7 @@ class SoapRouterManagerTest {
             }
         )
 
-        soapRouterManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/test")
@@ -93,7 +102,7 @@ class SoapRouterManagerTest {
             }
         )
 
-        soapRouterManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/other")
@@ -109,7 +118,7 @@ class SoapRouterManagerTest {
 
     @Test
     fun `empty registry returns empty for any SOAP request`() {
-        soapRouterManager.updateEndpoints(emptyList())
+        publish(emptyList())
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/test")
@@ -131,7 +140,7 @@ class SoapRouterManagerTest {
             }
         )
 
-        soapRouterManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/test")
@@ -154,7 +163,7 @@ class SoapRouterManagerTest {
             }
         )
 
-        soapRouterManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = soapRouterManager.soapRouterFunction()
         val request = MockServerHttpRequest.post("/ws/test")

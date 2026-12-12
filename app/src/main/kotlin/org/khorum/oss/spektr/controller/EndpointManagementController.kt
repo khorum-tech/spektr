@@ -1,44 +1,88 @@
 package org.khorum.oss.spektr.controller
 
+import org.khorum.oss.spektr.admin.JarUploadService
+import org.khorum.oss.spektr.admin.UploadTooLargeException
+import org.khorum.oss.spektr.service.EndpointLoadException
+import org.khorum.oss.spektr.service.InvalidEndpointJarException
 import org.khorum.oss.spektr.service.JarEndpointLoader
-import org.springframework.beans.factory.annotation.Value
+import org.khorum.oss.spektr.utils.Loggable
+import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
+import org.springframework.http.HttpStatus
 import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
+import org.springframework.http.codec.multipart.FilePart
+import org.springframework.http.codec.multipart.Part
+import org.springframework.web.bind.annotation.ExceptionHandler
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RequestPart
 import org.springframework.web.bind.annotation.RestController
-import org.springframework.web.multipart.MultipartFile
-import java.nio.file.Path
+import org.springframework.web.server.ResponseStatusException
+import reactor.core.publisher.Mono
+import reactor.core.scheduler.Schedulers
 
+/**
+ * Runtime management of endpoint JARs. Only exists while `spektr.admin.enabled` is true, and
+ * [org.khorum.oss.spektr.admin.AdminAuthWebFilter] then requires the admin token on every call.
+ */
 @RestController
 @RequestMapping("/admin/endpoints")
+@ConditionalOnProperty(name = ["spektr.admin.enabled"], havingValue = "true")
 class EndpointManagementController(
-    @Value($$"${endpoint-jars.dir}") private val jarDir: String,
-    private val jarLoader: JarEndpointLoader
-) {
-    @PostMapping("/upload", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
-    fun uploadAndReload(@RequestPart("jar") file: MultipartFile): ResponseEntity<ReloadResult> {
-        val filename = file.originalFilename?.takeIf { it.isNotBlank() }
-            ?: "uploaded-${System.currentTimeMillis()}.jar"
-        val target = Path.of(jarDir, filename)
-        file.transferTo(target)
+    private val jarLoader: JarEndpointLoader,
+    private val uploads: JarUploadService
+) : Loggable {
 
-        return reload()
+    @PostMapping("/upload", consumes = [MediaType.MULTIPART_FORM_DATA_VALUE])
+    fun uploadAndReload(@RequestPart("jar") part: Mono<Part>): Mono<ResponseEntity<ReloadResult>> = timed {
+        part.switchIfEmpty(Mono.error(ResponseStatusException(HttpStatus.BAD_REQUEST, "Missing the jar part")))
+            .flatMap { jar ->
+                if (jar is FilePart) uploads.upload(jar)
+                else Mono.error(ResponseStatusException(HttpStatus.BAD_REQUEST, "The jar part must be a file"))
+            }
     }
-    
+
     @PostMapping("/reload")
-    fun reload(): ResponseEntity<ReloadResult> {
-        val before = System.currentTimeMillis()
-        val result = jarLoader.reloadAll()
-        val elapsed = System.currentTimeMillis() - before
-        
-        return ResponseEntity.ok(ReloadResult(
-            endpointsLoaded = result.count,
-            soapEndpointsLoaded = result.soapCount,
-            jarsProcessed = result.jars,
-            reloadTimeMs = elapsed
-        ))
+    fun reload(): Mono<ResponseEntity<ReloadResult>> = timed {
+        Mono.fromCallable { jarLoader.reloadAll() }.subscribeOn(Schedulers.boundedElastic())
+    }
+
+    @ExceptionHandler(InvalidEndpointJarException::class)
+    fun invalidJar(e: InvalidEndpointJarException): ResponseEntity<AdminError> {
+        log.warn("Rejected an endpoint JAR: {}", e.message, e.cause)
+        return ResponseEntity.status(UNPROCESSABLE).body(AdminError(e.message ?: "Invalid endpoint JAR"))
+    }
+
+    @ExceptionHandler(UploadTooLargeException::class)
+    fun tooLarge(e: UploadTooLargeException): ResponseEntity<AdminError> =
+        ResponseEntity.status(CONTENT_TOO_LARGE).body(AdminError(e.message ?: "Upload too large"))
+
+    @ExceptionHandler(EndpointLoadException::class)
+    fun reloadFailed(e: EndpointLoadException): ResponseEntity<AdminError> {
+        log.error("Reload failed, the previous endpoints are still served: {}", e.message, e)
+        return ResponseEntity.internalServerError()
+            .body(AdminError("Reload failed; the previous endpoints are still served"))
+    }
+
+    private fun timed(work: () -> Mono<JarEndpointLoader.LoadResult>): Mono<ResponseEntity<ReloadResult>> =
+        Mono.defer {
+            val start = System.currentTimeMillis()
+            work().map { result ->
+                ResponseEntity.ok(
+                    ReloadResult(
+                        endpointsLoaded = result.count,
+                        soapEndpointsLoaded = result.soapCount,
+                        jarsProcessed = result.jars,
+                        reloadTimeMs = System.currentTimeMillis() - start,
+                        generation = result.generation
+                    )
+                )
+            }
+        }
+
+    companion object {
+        private const val UNPROCESSABLE = 422
+        private const val CONTENT_TOO_LARGE = 413
     }
 }
 
@@ -46,5 +90,8 @@ data class ReloadResult(
     val endpointsLoaded: Int,
     val soapEndpointsLoaded: Int = 0,
     val jarsProcessed: Int,
-    val reloadTimeMs: Long
+    val reloadTimeMs: Long,
+    val generation: Long = 0
 )
+
+data class AdminError(val error: String)

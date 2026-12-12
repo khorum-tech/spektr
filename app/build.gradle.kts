@@ -127,8 +127,9 @@ jib {
         }
     }
     to {
-        image = "docker.io/khorum/spektr"
-        tags = setOf("latest", version.toString())
+        // Only the version tag is pushed (an image without a tag would also push "latest"). The release
+        // workflow tests the pushed image by digest and then points "latest" at that same digest.
+        image = "docker.io/khorum/spektr:$version"
         auth {
             username = propertyOrEnv("docker-registry.username", "DOCKER_REGISTRY_USERNAME")
             password = propertyOrEnv("docker-registry.token", "DOCKER_REGISTRY_TOKEN")

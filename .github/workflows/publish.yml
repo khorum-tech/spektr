@@ -5,20 +5,29 @@ run-name: Publish (${{ inputs.mode }}) by ${{ github.actor }}
 #   dry-run  Builds the spektr-app jar, sources, javadoc and POM into a throwaway local Maven
 #            repo and attaches them to the run. Signs them when GPG_SIGNING_KEY is set. Needs no
 #            Sonatype account, so it works today.
+#   snapshot Publishes VERSION-SNAPSHOT (e.g. 1.1.0-SNAPSHOT) to the Central Portal snapshot
+#            repository. Uses up no release version and leaves nothing to drop afterwards.
+#            Needs MAVEN_CENTRAL_USERNAME and MAVEN_CENTRAL_PASSWORD, and SNAPSHOTs enabled for
+#            the org.khorum.oss namespace on central.sonatype.com. Signing is optional.
 #   upload   Uploads a deployment to the Central Portal WITHOUT releasing it. Look at it under
 #            Deployments on central.sonatype.com, then Drop it (or Publish it by hand). Needs
 #            MAVEN_CENTRAL_USERNAME, MAVEN_CENTRAL_PASSWORD and GPG_SIGNING_KEY.
 #
-# The steps live in khorum-tech/public-cicd (gradle-maven-central-publish.yml); release.yml
-# calls the same workflow with mode "release".
+# snapshot and upload run in the "maven-central" environment, so its protection rules apply and
+# its branch rules must allow main. dry-run needs no secrets and runs without the environment.
+# This workflow never touches Docker Hub; only release.yml pushes images.
+#
+# The steps live in khorum-tech/public-cicd (gradle-maven-central-publish.yml), pinned to a
+# reviewed commit; release.yml calls the same workflow with mode "release".
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'dry-run: build and sign locally. upload: send to the Central Portal without releasing.'
+        description: 'dry-run: build and sign locally. snapshot: publish VERSION-SNAPSHOT. upload: send to the Central Portal without releasing.'
         type: choice
         options:
           - dry-run
+          - snapshot
           - upload
         default: dry-run
 
@@ -26,9 +35,14 @@ jobs:
   publish:
     permissions:
       contents: read
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       mode: ${{ inputs.mode }}
       module: ':app'
       version-file: app/VERSION
-    secrets: inherit
+      environment: ${{ inputs.mode != 'dry-run' && 'maven-central' || '' }}
+    secrets:
+      MAVEN_CENTRAL_USERNAME: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+      MAVEN_CENTRAL_PASSWORD: ${{ secrets.MAVEN_CENTRAL_PASSWORD }}
+      GPG_SIGNING_KEY: ${{ secrets.GPG_SIGNING_KEY }}
+      GPG_SIGNING_PASSWORD: ${{ secrets.GPG_SIGNING_PASSWORD }}

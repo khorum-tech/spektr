@@ -8,8 +8,9 @@ kover = "0.9.4"
 sonarqube = "7.0.0.6105"
 maven-publish = "0.37.0"
 jib = "3.5.3"
-spektr = "1.1.0"
-spektr-plugin = "1.1.0"
+spektr-dsl = "1.1.1"
+spektr-test = "1.2.0"
+spektr-plugin = "1.1.1"
 # Overrides the Spring Boot jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
 jackson-bom = "3.1.0"
 kotlin-logging = "4.0.0-beta-2"
@@ -21,8 +22,8 @@ wsdl4j = "1.6.3"
 
 [libraries]
 # Spektr
-spektr-dsl = { module = "org.khorum.oss.spektr:spektr-dsl", version.ref = "spektr" }
-spektr-test = { module = "org.khorum.oss.spektr:spektr-test", version.ref = "spektr" }
+spektr-dsl = { module = "org.khorum.oss.spektr:spektr-dsl", version.ref = "spektr-dsl" }
+spektr-test = { module = "org.khorum.oss.spektr:spektr-test", version.ref = "spektr-test" }
 
 # Versions managed by the Spring Boot BOM
 spring-boot-starter-actuator = { module = "org.springframework.boot:spring-boot-starter-actuator" }

@@ -217,7 +217,7 @@ services:
     ports:
       - "8083:8080"
     volumes:
-      - ./endpoint-jars:/app/endpoint-jars
+      - ./endpoint-jars:/app/endpoint-jars:ro
 ```
 
 **Running:**

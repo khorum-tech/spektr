@@ -1,16 +1,25 @@
-
+# Endpoint JARs loaded at startup. Spektr only reads this directory; mount it read-only.
 endpoint-jars:
   dir: ${ENDPOINT_JARS_DIR:./endpoint-jars}
 
 logging:
   level:
-    org.khorum.oss.spektr.service: INFO
+    org.khorum.oss.spektr: INFO
 
 spektr:
   rest:
     enabled: ${SPEKTR_REST_ENABLED:true}
   soap:
     enabled: ${SPEKTR_SOAP_ENABLED:true}
+  # Runtime upload and reload over HTTP (/admin/endpoints). Off by default. When enabled, every
+  # call needs "Authorization: Bearer <token>" and the token must be at least 16 characters.
+  admin:
+    enabled: ${SPEKTR_ADMIN_ENABLED:false}
+    token: ${SPEKTR_ADMIN_TOKEN:}
+  # Logs mock request and response bodies, with sensitive values redacted. Off by default.
+  logging:
+    payloads:
+      enabled: ${SPEKTR_LOG_PAYLOADS:false}
 
 spring:
   application:

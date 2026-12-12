@@ -13,14 +13,14 @@ concurrency:
 
 jobs:
   build-check:
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       java-version: '21'
       build-tasks: 'classes testClasses'
 
   test-app:
     needs: build-check
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     permissions:
       contents: read
       pull-requests: write
@@ -43,8 +43,9 @@ jobs:
           distribution: 'temurin'
           cache: gradle
 
-      - name: Build Spektr Docker image
-        run: docker build -t spektr:local .
+      # Builds the same Jib image the release pushes (amd64 only, into the local Docker daemon).
+      - name: Build Spektr image with Jib
+        run: ./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64 --no-daemon
 
       - name: Build test-api JARs
         run: |
@@ -61,7 +62,7 @@ jobs:
     needs: build-check
     permissions:
       contents: read
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       mode: dry-run
       module: ':app'
@@ -91,7 +92,7 @@ jobs:
 
   detekt-check:
     needs: build-check
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       java-version: '21'
 
@@ -99,10 +100,12 @@ jobs:
   coverage-and-sonar:
     name: Coverage Upload & SonarCloud
     needs: test-app
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       sonar-enabled: true
-    secrets: inherit
+    secrets:
+      CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+      SONAR_TOKEN: ${{ secrets.SONAR_TOKEN }}
 
   notify-discord:
     name: Notify Discord
@@ -113,7 +116,7 @@ jobs:
       - detekt-check
       - coverage-and-sonar
     if: always()
-    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@main
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
     with:
       runs-on: ubuntu-latest
       workflow_name: ${{ github.workflow }}

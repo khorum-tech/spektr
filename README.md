@@ -21,7 +21,7 @@ See the [docs folder](docs/README.md) for detailed documentation:
 ## Features
 
 - **Dynamic endpoint loading** - Load endpoints from JAR files without restarting
-- **Hot reload** - Add or update endpoint JARs and reload via API
+- **Hot reload** - Optional, token-protected admin API to upload JARs and reload endpoints
 - **REST and SOAP support** - Define both REST and SOAP endpoints in the same module
 - **Protocol toggles** - Enable or disable REST and SOAP independently via configuration
 - **DSL-based configuration** - Define endpoints using a simple Kotlin DSL
@@ -73,11 +73,11 @@ Use the [spektr-gradle-plugin](https://github.com/khorum-oss/spektr-gradle-plugi
 
 ```kotlin
 plugins {
-    id("org.khorum.oss.plugins.open.spektr") version "1.1.0"
+    id("org.khorum.oss.plugins.open.spektr") version "1.1.1"
 }
 
 dependencies {
-    compileOnly("org.khorum.oss.spektr:spektr-dsl:1.1.0")
+    compileOnly("org.khorum.oss.spektr:spektr-dsl:1.1.1")
 }
 
 spektr {
@@ -149,6 +149,13 @@ java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
 | `endpoint-jars.dir` | `./endpoint-jars` | Directory containing endpoint JAR files |
 | `spektr.rest.enabled` | `true` | Enable or disable REST endpoint loading |
 | `spektr.soap.enabled` | `true` | Enable or disable SOAP endpoint loading |
+| `spektr.admin.enabled` | `false` | Turn on the HTTP admin API (`/admin/endpoints`), see [Admin API](#admin-api) |
+| `spektr.admin.token` | (none) | Bearer token for the admin API; required, at least 16 characters, when enabled |
+| `spektr.admin.dir` | `<tmp>/spektr-admin` | Where uploaded JARs are staged and kept |
+| `spektr.admin.max-upload-size` | `50MB` | Largest JAR the upload endpoint accepts |
+| `spektr.logging.payloads.enabled` | `false` | Log mock request and response bodies, with sensitive values redacted |
+| `spektr.logging.payloads.max-length` | `4096` | Characters kept from each logged body |
+| `spektr.logging.payloads.redact-keys` | `password`, `secret`, `token`, ... | JSON, XML, form and query keys whose values are replaced with `[REDACTED]` |
 
 ### Environment Variables
 
@@ -157,7 +164,21 @@ java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
 | `ENDPOINT_JARS_DIR` | Override the endpoint JARs directory |
 | `SPEKTR_REST_ENABLED` | Enable/disable REST support (`true`/`false`) |
 | `SPEKTR_SOAP_ENABLED` | Enable/disable SOAP support (`true`/`false`) |
-| `JAVA_OPTS` | JVM options (when using Docker) |
+| `SPEKTR_ADMIN_ENABLED` | Turn on the admin API (`true`/`false`, default `false`) |
+| `SPEKTR_ADMIN_TOKEN` | Bearer token for the admin API |
+| `SPEKTR_LOG_PAYLOADS` | Log redacted request and response bodies (`true`/`false`, default `false`) |
+| `JAVA_TOOL_OPTIONS` | JVM options, read by the JVM itself (works with the published image) |
+
+### Logging
+
+At INFO, each request logs one line with the method, the matched route template (for example
+`GET /users/{id}`), the status, the duration and a correlation ID. Concrete paths, path variables,
+query values, headers and bodies are not logged. The correlation ID comes from an incoming
+`X-Correlation-Id` header (letters, digits, `.`, `_`, `-`, up to 64 characters) or is generated, and
+is returned in the response's `X-Correlation-Id` header.
+
+Set `SPEKTR_LOG_PAYLOADS=true` to also log bodies, headers and query strings for debugging. Values
+under the configured redact keys, and the `Authorization`, `Cookie` and API key headers, are masked.
 
 ### Protocol Configuration Examples
 
@@ -205,34 +226,38 @@ java -jar app.jar --spring.config.additional-location=file:./custom.yaml
 
 ## Docker
 
-### Build the image
+### Run the published image
 
-```shell
-docker build -t spektr .
-```
-
-### Run with default settings
-
-```shell
-docker run -p 8080:8080 spektr
-```
-
-### Run with endpoint JARs mounted
+The release pushes a multi-arch (amd64, arm64) image to Docker Hub as `khorum/spektr:<version>`
+and, once that exact image has passed the release smoke test, `khorum/spektr:latest`.
 
 ```shell
 docker run -p 8080:8080 \
-  -v /path/to/your/jars:/app/endpoint-jars \
-  spektr
+  -v /path/to/your/jars:/app/endpoint-jars:ro \
+  khorum/spektr:latest
 ```
+
+Spektr only reads the endpoint JAR directory, so mount it read-only (`:ro`).
+
+### Build the image locally
+
+The published image is built with Jib. To build the same image into your local Docker daemon:
+
+```shell
+./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64
+```
+
+(Use `linux/arm64` on Apple silicon.) The `Dockerfile` remains for `docker compose` in
+`examples/docker`, but CI and releases test the Jib image.
 
 ### Run with custom configuration
 
 ```shell
 docker run -p 8080:8080 \
   -e SPRING_CONFIG_IMPORT=optional:file:/app/config/custom.yaml \
-  -v /my/config:/app/config \
-  -v /my/jars:/app/endpoint-jars \
-  spektr
+  -v /my/config:/app/config:ro \
+  -v /my/jars:/app/endpoint-jars:ro \
+  khorum/spektr:latest
 ```
 
 ### Run with REST only
@@ -240,25 +265,43 @@ docker run -p 8080:8080 \
 ```shell
 docker run -p 8080:8080 \
   -e SPEKTR_SOAP_ENABLED=false \
-  spektr
+  khorum/spektr:latest
 ```
 
 ### Run with custom JVM options
 
 ```shell
 docker run -p 8080:8080 \
-  -e JAVA_OPTS="-Xmx512m -Xms256m" \
-  spektr
+  -e JAVA_TOOL_OPTIONS="-Xmx512m -Xms256m" \
+  khorum/spektr:latest
 ```
 
 ## Admin API
 
-### Reload endpoints
-
-Reload all endpoints from the configured JAR directory:
+The HTTP admin API is **off by default**. Spektr loads the JARs in `endpoint-jars.dir` at startup,
+which is all Testcontainers and most setups need. Turn the API on only where you need to change
+endpoints at runtime, and only on a network you trust: an uploaded JAR is code that runs inside
+Spektr.
 
 ```shell
-curl -X POST http://localhost:8080/admin/endpoints/reload
+docker run -p 8080:8080 \
+  -e SPEKTR_ADMIN_ENABLED=true \
+  -e SPEKTR_ADMIN_TOKEN="$(openssl rand -hex 32)" \
+  -v /path/to/your/jars:/app/endpoint-jars:ro \
+  khorum/spektr:latest
+```
+
+Spektr refuses to start when the admin API is enabled without a token of at least 16 characters.
+Every call to `/admin/...` needs `Authorization: Bearer <token>`; anything else gets `401`. With the
+API off, the admin routes do not exist (`404`).
+
+### Reload endpoints
+
+Reloads every JAR in the startup directory plus the uploaded ones:
+
+```shell
+curl -X POST http://localhost:8080/admin/endpoints/reload \
+  -H "Authorization: Bearer $SPEKTR_ADMIN_TOKEN"
 ```
 
 Response:
@@ -267,18 +310,28 @@ Response:
   "endpointsLoaded": 5,
   "soapEndpointsLoaded": 3,
   "jarsProcessed": 2,
-  "reloadTimeMs": 42
+  "reloadTimeMs": 42,
+  "generation": 2
 }
 ```
 
-### Upload and reload
+A reload builds the REST and SOAP endpoints from a new class loader and swaps them in together.
+Requests already running finish on the previous endpoints. If the reload fails, the previous
+endpoints stay in place and the call returns `500`.
 
-Upload a new JAR file and reload endpoints:
+### Upload and reload
 
 ```shell
 curl -X POST http://localhost:8080/admin/endpoints/upload \
+  -H "Authorization: Bearer $SPEKTR_ADMIN_TOKEN" \
   -F "jar=@my-endpoints.jar"
 ```
+
+The upload is written to a staging file with a name Spektr picks (the client's file name is
+ignored), checked to be a JAR that declares at least one `EndpointModule` that loads, then moved
+into `spektr.admin.dir/jars` and loaded. A file that is not a valid endpoint JAR gets `422`, one over
+`spektr.admin.max-upload-size` gets `413`. Uploaded JARs are loaded again at startup while the admin
+API stays enabled.
 
 ## REST DSL Reference
 
@@ -517,7 +570,7 @@ The [spektr-test](https://github.com/khorum-oss/spektr-test) library provides Te
 
 ```kotlin
 dependencies {
-    testImplementation("org.khorum.oss.spektr:spektr-test:1.1.0")
+    testImplementation("org.khorum.oss.spektr:spektr-test:1.2.0")
 }
 ```
 

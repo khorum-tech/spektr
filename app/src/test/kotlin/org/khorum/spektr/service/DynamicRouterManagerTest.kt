@@ -8,6 +8,8 @@ import org.khorum.oss.spektr.dsl.rest.DynamicRequest
 import org.khorum.oss.spektr.dsl.rest.DynamicResponse
 import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
 import org.khorum.oss.spektr.dsl.rest.HttpMethod
+import org.khorum.oss.spektr.service.EndpointCatalog
+import org.khorum.oss.spektr.service.EndpointGeneration
 import org.khorum.oss.spektr.service.DynamicRouterManager
 import org.springframework.http.MediaType
 import org.springframework.mock.http.server.reactive.MockServerHttpRequest
@@ -25,9 +27,16 @@ class DynamicRouterManagerTest {
     private lateinit var routerManager: DynamicRouterManager
     private val objectMapper = ObjectMapper()
 
+    private val catalog = EndpointCatalog()
+    private var generationId = 0L
+
+    private fun publish(endpoints: List<RestEndpointDefinition>) {
+        catalog.publish(EndpointGeneration(++generationId, endpoints, emptyList()))
+    }
+
     @BeforeEach
     fun setUp() {
-        routerManager = DynamicRouterManager(objectMapper)
+        routerManager = DynamicRouterManager(objectMapper, catalog)
     }
 
     @Test
@@ -38,7 +47,7 @@ class DynamicRouterManagerTest {
             }
         )
 
-        routerManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = routerManager.dynamicRouterFunction()
         val request = MockServerHttpRequest.get("/test/123").build()
@@ -52,7 +61,7 @@ class DynamicRouterManagerTest {
 
     @Test
     fun `unregistered path returns empty`() {
-        routerManager.updateEndpoints(emptyList())
+        publish(emptyList())
 
         val routerFunction = routerManager.dynamicRouterFunction()
         val request = MockServerHttpRequest.get("/nonexistent").build()
@@ -71,7 +80,7 @@ class DynamicRouterManagerTest {
             }
         )
 
-        routerManager.updateEndpoints(endpoints)
+        publish(endpoints)
 
         val routerFunction = routerManager.dynamicRouterFunction()
         val request = MockServerHttpRequest.post("/test").build()
@@ -85,7 +94,7 @@ class DynamicRouterManagerTest {
     @Test
     fun `matched GET passes path variables and query params to the handler`() {
         val captured = AtomicReference<DynamicRequest>()
-        routerManager.updateEndpoints(listOf(
+        publish(listOf(
             RestEndpointDefinition(HttpMethod.GET, "/ghosts/{id}") { request ->
                 captured.set(request)
                 DynamicResponse(status = 201, headers = mapOf("X-Ghost" to "boo"), body = mapOf("id" to "7"))
@@ -112,7 +121,7 @@ class DynamicRouterManagerTest {
     @Test
     fun `matched POST passes the body and returns a string body`() {
         val captured = AtomicReference<DynamicRequest>()
-        routerManager.updateEndpoints(listOf(
+        publish(listOf(
             RestEndpointDefinition(HttpMethod.POST, "/ghosts") { request ->
                 captured.set(request)
                 DynamicResponse(body = "{\"ok\":true}")
@@ -135,7 +144,7 @@ class DynamicRouterManagerTest {
 
     @Test
     fun `matched request with no response body returns status only`() {
-        routerManager.updateEndpoints(listOf(
+        publish(listOf(
             RestEndpointDefinition(HttpMethod.DELETE, "/ghosts/{id}") { _ ->
                 DynamicResponse(status = 204)
             }

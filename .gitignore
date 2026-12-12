@@ -43,3 +43,4 @@ out/
 secret.properties
 
 *.asc
+.DS_Store

@@ -18,7 +18,7 @@ import org.springframework.test.web.reactive.server.WebTestClient
     webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT
 )
 @WithSpektr(
-    image = "khorum/spektr:latest",
+    image = "spektr:local",
     endpointJarsPath = "../docker/endpoint-jars",
     properties = ["ghost-book.base-url"]
 )

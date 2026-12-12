@@ -3,7 +3,8 @@ package org.khorum.oss.spektr.service
 import org.khorum.oss.spektr.dsl.soap.SoapEndpointDefinition
 import org.khorum.oss.spektr.dsl.soap.SoapRequest
 import org.khorum.oss.spektr.dsl.soap.SoapResponse
-import org.khorum.oss.spektr.utils.Loggable
+import org.khorum.oss.spektr.logging.PayloadLogger
+import org.khorum.oss.spektr.logging.RequestLoggingFilter
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
 import org.springframework.context.annotation.Bean
 import org.springframework.http.MediaType
@@ -15,55 +16,59 @@ import org.springframework.web.reactive.function.server.ServerRequest
 import org.springframework.web.reactive.function.server.ServerResponse
 import org.springframework.web.util.pattern.PathPatternParser
 import reactor.core.publisher.Mono
-import java.util.concurrent.atomic.AtomicReference
 
 @Component
 @ConditionalOnProperty(name = ["spektr.soap.enabled"], havingValue = "true", matchIfMissing = true)
-class SoapRouterManager : Loggable {
-    private val registry = AtomicReference<List<SoapEndpointDefinition>>(emptyList())
+class SoapRouterManager(
+    private val catalog: EndpointCatalog,
+    private val payloadLogger: PayloadLogger = PayloadLogger()
+) {
 
     companion object {
         val TEXT_XML: MediaType = MediaType.parseMediaType("text/xml;charset=UTF-8")
     }
 
-    fun updateEndpoints(definitions: List<SoapEndpointDefinition>) {
-        registry.set(definitions)
-    }
-
     @Bean
     fun soapRouterFunction(): RouterFunction<ServerResponse> {
         return RouterFunction { request ->
-            if (!isSoapRequest(request)) {
-                log.debug("Not a SOAP request: {} {}", request.method(), request.path())
-                return@RouterFunction Mono.empty()
-            }
+            if (!isSoapRequest(request)) return@RouterFunction Mono.empty()
 
             val soapAction = extractSoapAction(request)
-            log.debug("Incoming SOAP request: {} {} SOAPAction={}", request.method(), request.path(), soapAction)
-
-            val matched = registry.get().find { endpoint ->
+            val generation = catalog.acquire()
+            val matched = generation.soap.find { endpoint ->
                 pathMatches(endpoint.path, request.path()) && endpoint.soapAction == soapAction
             }
 
-            if (matched != null) {
-                log.info("Matched SOAP endpoint: {} SOAPAction={} -> {}", matched.path, matched.soapAction, request.path())
-                Mono.just(HandlerFunction { req ->
-                    req.bodyToMono(String::class.java)
-                        .defaultIfEmpty("")
-                        .flatMap { body ->
-                            log.debug("SOAP request body:\n{}", body)
-                            val soapReq = toSoapRequest(req, soapAction, body)
-                            val soapResp = matched.handler.handle(soapReq)
-                            log.info("Returning SOAP response: status={}", soapResp.status)
-                            log.debug("SOAP response body:\n{}", soapResp.body)
-                            buildSoapResponse(soapResp)
-                        }
-                })
-            } else {
-                log.debug("No matching SOAP endpoint for: {} {} SOAPAction={}", request.method(), request.path(), soapAction)
+            if (matched == null) {
+                generation.release()
                 Mono.empty()
+            } else {
+                val route = "POST ${matched.path} SOAPAction=${matched.soapAction}"
+                request.attributes()[RequestLoggingFilter.ROUTE_ATTRIBUTE] = route
+                Mono.just(HandlerFunction { req ->
+                    handleMatchedRequest(req, matched, soapAction, route).doFinally { generation.release() }
+                })
             }
         }
+    }
+
+    private fun handleMatchedRequest(
+        req: ServerRequest,
+        endpoint: SoapEndpointDefinition,
+        soapAction: String,
+        route: String
+    ): Mono<ServerResponse> {
+        return req.bodyToMono(String::class.java)
+            .defaultIfEmpty("")
+            .flatMap { body ->
+                val soapReq = toSoapRequest(req, soapAction, body)
+                val correlationId = req.attribute(RequestLoggingFilter.CORRELATION_ID_ATTRIBUTE).orElse(null)?.toString()
+                payloadLogger.request(route, correlationId, req.path(), emptyMap(), soapReq.headers, soapReq.body)
+
+                val soapResp = endpoint.handler.handle(soapReq)
+                payloadLogger.response(route, correlationId, soapResp.status, soapResp.body)
+                buildSoapResponse(soapResp)
+            }
     }
 
     private fun isSoapRequest(request: ServerRequest): Boolean {
