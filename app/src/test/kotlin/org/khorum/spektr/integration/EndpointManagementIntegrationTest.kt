@@ -18,7 +18,7 @@ class EndpointManagementIntegrationTest {
     @Test
     fun `reload is not served when admin is disabled`() {
         webTestClient.post()
-            .uri("/admin/endpoints/reload")
+            .uri("/_spektr/admin/endpoints/reload")
             .exchange()
             .expectStatus().isNotFound
     }
@@ -26,7 +26,7 @@ class EndpointManagementIntegrationTest {
     @Test
     fun `upload is not served when admin is disabled`() {
         webTestClient.post()
-            .uri("/admin/endpoints/upload")
+            .uri("/_spektr/admin/endpoints/upload")
             .exchange()
             .expectStatus().isNotFound
     }

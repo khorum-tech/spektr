@@ -149,7 +149,7 @@ java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
 | `endpoint-jars.dir` | `./endpoint-jars` | Directory containing endpoint JAR files |
 | `spektr.rest.enabled` | `true` | Enable or disable REST endpoint loading |
 | `spektr.soap.enabled` | `true` | Enable or disable SOAP endpoint loading |
-| `spektr.admin.enabled` | `false` | Turn on the HTTP admin API (`/admin/endpoints`), see [Admin API](#admin-api) |
+| `spektr.admin.enabled` | `false` | Turn on the HTTP admin API (`/_spektr/admin/endpoints`), see [Admin API](#admin-api) |
 | `spektr.admin.token` | (none) | Bearer token for the admin API; required, at least 16 characters, when enabled |
 | `spektr.admin.dir` | `<tmp>/spektr-admin` | Where uploaded JARs are staged and kept |
 | `spektr.admin.max-upload-size` | `50MB` | Largest JAR the upload endpoint accepts |
@@ -237,7 +237,8 @@ docker run -p 8080:8080 \
   khorum/spektr:latest
 ```
 
-Spektr only reads the endpoint JAR directory, so mount it read-only (`:ro`).
+Spektr only reads the endpoint JAR directory, so mount it read-only (`:ro`). The image runs as the
+unprivileged `nobody` user (uid 65534), so the mounted JARs must be readable by any user.
 
 ### Build the image locally
 
@@ -292,15 +293,19 @@ docker run -p 8080:8080 \
 ```
 
 Spektr refuses to start when the admin API is enabled without a token of at least 16 characters.
-Every call to `/admin/...` needs `Authorization: Bearer <token>`; anything else gets `401`. With the
+Every call to `/_spektr/admin/...` needs `Authorization: Bearer <token>`; anything else gets `401`. With the
 API off, the admin routes do not exist (`404`).
+
+Everything under `/_spektr` is kept for Spektr itself, so a mock can never answer there or stand in
+front of the admin API. An endpoint JAR that declares a path under `/_spektr` is refused on upload;
+at startup those endpoints are skipped with a warning. Mocks can still use `/admin` or any other path.
 
 ### Reload endpoints
 
 Reloads every JAR in the startup directory plus the uploaded ones:
 
 ```shell
-curl -X POST http://localhost:8080/admin/endpoints/reload \
+curl -X POST http://localhost:8080/_spektr/admin/endpoints/reload \
   -H "Authorization: Bearer $SPEKTR_ADMIN_TOKEN"
 ```
 
@@ -311,7 +316,8 @@ Response:
   "soapEndpointsLoaded": 3,
   "jarsProcessed": 2,
   "reloadTimeMs": 42,
-  "generation": 2
+  "generation": 2,
+  "alreadyLoaded": false
 }
 ```
 
@@ -322,7 +328,7 @@ endpoints stay in place and the call returns `500`.
 ### Upload and reload
 
 ```shell
-curl -X POST http://localhost:8080/admin/endpoints/upload \
+curl -X POST http://localhost:8080/_spektr/admin/endpoints/upload \
   -H "Authorization: Bearer $SPEKTR_ADMIN_TOKEN" \
   -F "jar=@my-endpoints.jar"
 ```
@@ -332,6 +338,11 @@ ignored), checked to be a JAR that declares at least one `EndpointModule` that l
 into `spektr.admin.dir/jars` and loaded. A file that is not a valid endpoint JAR gets `422`, one over
 `spektr.admin.max-upload-size` gets `413`. Uploaded JARs are loaded again at startup while the admin
 API stays enabled.
+
+Stored JARs are named after their SHA-256 (`endpoints-<hash>.jar`). Uploading a JAR identical to one
+already loaded, from either directory, stores nothing and skips the reload; the response then has
+`"alreadyLoaded": true` and the counts being served. If two different JARs declare the same route,
+the one loaded first is served and the other is logged as a warning.
 
 ## REST DSL Reference
 

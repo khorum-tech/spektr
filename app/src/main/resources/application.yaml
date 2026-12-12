@@ -11,7 +11,7 @@ spektr:
     enabled: ${SPEKTR_REST_ENABLED:true}
   soap:
     enabled: ${SPEKTR_SOAP_ENABLED:true}
-  # Runtime upload and reload over HTTP (/admin/endpoints). Off by default. When enabled, every
+  # Runtime upload and reload over HTTP (/_spektr/admin/endpoints). Off by default. When enabled, every
   # call needs "Authorization: Bearer <token>" and the token must be at least 16 characters.
   admin:
     enabled: ${SPEKTR_ADMIN_ENABLED:false}

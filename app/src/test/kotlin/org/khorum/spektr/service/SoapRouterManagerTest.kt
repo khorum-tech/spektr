@@ -177,4 +177,24 @@ class SoapRouterManagerTest {
             .expectNextCount(1)
             .verifyComplete()
     }
+
+    @Test
+    fun `a SOAP mock never answers under the reserved Spektr path`() {
+        publish(
+            listOf(
+                SoapEndpointDefinition("/_spektr/admin/endpoints/reload", "TestAction") { _ ->
+                    SoapResponse(body = "<TestResponse>OK</TestResponse>")
+                }
+            )
+        )
+
+        val request = MockServerHttpRequest.post("/_spektr/admin/endpoints/reload")
+            .header("SOAPAction", "\"TestAction\"")
+            .header("Content-Type", "text/xml")
+            .build()
+        val serverRequest = ServerRequest.create(MockServerWebExchange.from(request), emptyList())
+
+        StepVerifier.create(soapRouterManager.soapRouterFunction().route(serverRequest))
+            .verifyComplete()
+    }
 }

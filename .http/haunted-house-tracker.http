@@ -39,7 +39,7 @@ Content-Type: application/json
 
 ### DOCKER SPEKTR INTEGRATION TEST
 ### RELOAD
-POST http://localhost:{{dockerPort}}/admin/endpoints/reload
+POST http://localhost:{{dockerPort}}/_spektr/admin/endpoints/reload
 
 ### GET GHOST BY TYPE (Yurei) - missing
 POST http://localhost:{{dockerPort}}/ws

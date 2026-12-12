@@ -1,5 +1,6 @@
 package org.khorum.oss.spektr.controller
 
+import org.khorum.oss.spektr.admin.AdminPaths
 import org.khorum.oss.spektr.admin.JarUploadService
 import org.khorum.oss.spektr.admin.UploadTooLargeException
 import org.khorum.oss.spektr.service.EndpointLoadException
@@ -26,7 +27,7 @@ import reactor.core.scheduler.Schedulers
  * [org.khorum.oss.spektr.admin.AdminAuthWebFilter] then requires the admin token on every call.
  */
 @RestController
-@RequestMapping("/admin/endpoints")
+@RequestMapping(AdminPaths.ENDPOINTS)
 @ConditionalOnProperty(name = ["spektr.admin.enabled"], havingValue = "true")
 class EndpointManagementController(
     private val jarLoader: JarEndpointLoader,
@@ -74,7 +75,8 @@ class EndpointManagementController(
                         soapEndpointsLoaded = result.soapCount,
                         jarsProcessed = result.jars,
                         reloadTimeMs = System.currentTimeMillis() - start,
-                        generation = result.generation
+                        generation = result.generation,
+                        alreadyLoaded = result.alreadyLoaded
                     )
                 )
             }
@@ -91,7 +93,9 @@ data class ReloadResult(
     val soapEndpointsLoaded: Int = 0,
     val jarsProcessed: Int,
     val reloadTimeMs: Long,
-    val generation: Long = 0
+    val generation: Long = 0,
+    /** True when the uploaded JAR was identical to one already loaded, so nothing was reloaded. */
+    val alreadyLoaded: Boolean = false
 )
 
 data class AdminError(val error: String)

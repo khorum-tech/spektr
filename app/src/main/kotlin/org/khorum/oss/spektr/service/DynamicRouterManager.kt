@@ -1,5 +1,6 @@
 package org.khorum.oss.spektr.service
 
+import org.khorum.oss.spektr.admin.AdminPaths
 import org.khorum.oss.spektr.dsl.rest.DynamicRequest
 import org.khorum.oss.spektr.dsl.rest.DynamicResponse
 import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
@@ -31,6 +32,8 @@ class DynamicRouterManager(
     @Bean
     fun dynamicRouterFunction(): RouterFunction<ServerResponse> {
         return RouterFunction { request ->
+            // Spektr's own paths never reach a mock, whatever pattern the mock declares.
+            if (AdminPaths.isReserved(request.path())) return@RouterFunction Mono.empty()
             val generation = catalog.acquire()
             val matched = generation.rest.find { endpoint ->
                 endpoint.method.name == request.method().name() && pathMatches(endpoint.path, request.path())

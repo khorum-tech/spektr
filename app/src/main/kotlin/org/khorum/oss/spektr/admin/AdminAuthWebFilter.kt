@@ -14,7 +14,7 @@ import reactor.core.publisher.Mono
 import java.security.MessageDigest
 
 /**
- * Requires `Authorization: Bearer <spektr.admin.token>` on every request under /admin.
+ * Requires `Authorization: Bearer <spektr.admin.token>` on every request under [AdminPaths.ADMIN_PREFIX].
  * Only exists while `spektr.admin.enabled` is true; startup fails if the token is missing or short.
  */
 @Component
@@ -45,8 +45,7 @@ class AdminAuthWebFilter(properties: SpektrProperties) : WebFilter, Ordered {
     }
 
     private fun isAdminPath(exchange: ServerWebExchange): Boolean {
-        val path = exchange.request.path.pathWithinApplication().value()
-        return path == ADMIN_PREFIX || path.startsWith("$ADMIN_PREFIX/")
+        return AdminPaths.isAdmin(exchange.request.path.pathWithinApplication().value())
     }
 
     private fun isAuthorized(exchange: ServerWebExchange): Boolean {
@@ -60,7 +59,6 @@ class AdminAuthWebFilter(properties: SpektrProperties) : WebFilter, Ordered {
         MessageDigest.getInstance("SHA-256").digest(value.toByteArray(Charsets.UTF_8))
 
     companion object {
-        private const val ADMIN_PREFIX = "/admin"
         private const val BEARER_PREFIX = "Bearer "
     }
 }

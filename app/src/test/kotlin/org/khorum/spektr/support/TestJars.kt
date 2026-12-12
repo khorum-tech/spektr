@@ -5,6 +5,7 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.util.jar.JarEntry
 import java.util.jar.JarOutputStream
+import java.util.zip.ZipFile
 
 /** Builds small JARs for loader and upload tests. */
 object TestJars {
@@ -24,6 +25,23 @@ object TestJars {
     /** A JAR with a class-like entry but no EndpointModule service file. */
     fun jarWithoutServiceEntry(target: Path): Path =
         jar(target, mapOf("org/example/Something.txt" to "not a module"))
+
+    /** A copy of [source] with one extra entry, so it holds the same endpoints but different bytes. */
+    fun copyWithExtraEntry(source: Path, target: Path, marker: String = "copy"): Path {
+        ZipFile(source.toFile()).use { zip ->
+            JarOutputStream(Files.newOutputStream(target)).use { out ->
+                zip.entries().asSequence().forEach { entry ->
+                    out.putNextEntry(JarEntry(entry.name))
+                    zip.getInputStream(entry).use { it.copyTo(out) }
+                    out.closeEntry()
+                }
+                out.putNextEntry(JarEntry("spektr-test-marker.txt"))
+                out.write(marker.toByteArray())
+                out.closeEntry()
+            }
+        }
+        return target
+    }
 
     fun jar(target: Path, entries: Map<String, String>): Path {
         JarOutputStream(Files.newOutputStream(target)).use { out ->

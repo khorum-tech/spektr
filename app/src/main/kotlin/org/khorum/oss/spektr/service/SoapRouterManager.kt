@@ -1,5 +1,6 @@
 package org.khorum.oss.spektr.service
 
+import org.khorum.oss.spektr.admin.AdminPaths
 import org.khorum.oss.spektr.dsl.soap.SoapEndpointDefinition
 import org.khorum.oss.spektr.dsl.soap.SoapRequest
 import org.khorum.oss.spektr.dsl.soap.SoapResponse
@@ -31,7 +32,7 @@ class SoapRouterManager(
     @Bean
     fun soapRouterFunction(): RouterFunction<ServerResponse> {
         return RouterFunction { request ->
-            if (!isSoapRequest(request)) return@RouterFunction Mono.empty()
+            if (!isSoapRequest(request) || AdminPaths.isReserved(request.path())) return@RouterFunction Mono.empty()
 
             val soapAction = extractSoapAction(request)
             val generation = catalog.acquire()

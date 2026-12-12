@@ -68,6 +68,26 @@ class JarUploadServiceTest {
     }
 
     @Test
+    fun `uploading the same JAR again stores nothing new`() {
+        val (service, adminDir) = service()
+        val bytes = Files.readAllBytes(TestJars.exampleJar)
+
+        StepVerifier.create(service.upload(FakeFilePart("first.jar", bytes)))
+            .assertNext { assertEquals(false, it.alreadyLoaded) }
+            .verifyComplete()
+        StepVerifier.create(service.upload(FakeFilePart("second.jar", bytes)))
+            .assertNext { result ->
+                assertEquals(true, result.alreadyLoaded)
+                assertEquals(1, result.jars)
+                assertTrue(result.count > 0)
+            }
+            .verifyComplete()
+
+        assertEquals(1, adminDir.resolve("jars").listDirectoryEntries().size)
+        assertTrue(adminDir.resolve("staging").listDirectoryEntries().isEmpty())
+    }
+
+    @Test
     fun `upload over the size limit is rejected and the staged file removed`() {
         val (service, adminDir) = service(DataSize.ofBytes(LIMIT))
         val part = FakeFilePart("big.jar", ByteArray(LIMIT.toInt() * 2))

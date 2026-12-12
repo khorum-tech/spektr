@@ -19,7 +19,8 @@ To build the same image locally, from the project root:
 
 ### With Endpoint JARs
 
-Mount a directory containing your endpoint JAR files. Spektr only reads it, so mount it read-only:
+Mount a directory containing your endpoint JAR files. Spektr only reads it, so mount it read-only.
+The image runs as the unprivileged `nobody` user (uid 65534), so the JARs must be readable by any user:
 
 ```bash
 docker run -p 8080:8080 \
@@ -152,7 +153,7 @@ docker run -p 8080:8080 \
   -v /path/to/jars:/app/endpoint-jars:ro \
   khorum/spektr:latest
 
-curl -X POST http://localhost:8080/admin/endpoints/reload \
+curl -X POST http://localhost:8080/_spektr/admin/endpoints/reload \
   -H "Authorization: Bearer $SPEKTR_ADMIN_TOKEN"
 ```
 
@@ -163,7 +164,8 @@ Response:
   "soapEndpointsLoaded": 2,
   "jarsProcessed": 1,
   "reloadTimeMs": 45,
-  "generation": 2
+  "generation": 2,
+  "alreadyLoaded": false
 }
 ```
 
@@ -177,6 +179,11 @@ See the [Admin API](../README.md#admin-api) section for uploads and status codes
 2. Verify JARs contain `META-INF/services/org.khorum.oss.spektr.dsl.EndpointModule`
 3. Check container logs for errors: `docker logs spektr-app`
 
+### Permission denied reading JARs
+
+The container runs as uid 65534, not root. Make the mounted JARs world-readable, for example
+`chmod -R a+rX /path/to/your/jars`.
+
 ### Container won't start
 
 1. Check port 8080/8083 isn't already in use
@@ -187,4 +194,4 @@ See the [Admin API](../README.md#admin-api) section for uploads and status codes
 
 1. Rebuild the JAR: `./gradlew :examples:haunted-house-tracker:test-api:jar`
 2. Restart the container: `docker compose restart`
-3. Or, with the admin API turned on, call `POST /admin/endpoints/reload` with the bearer token
+3. Or, with the admin API turned on, call `POST /_spektr/admin/endpoints/reload` with the bearer token

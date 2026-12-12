@@ -168,4 +168,19 @@ class DynamicRouterManagerTest {
             .route(serverRequest)
             .flatMap { handler -> handler.handle(serverRequest) }
     }
+
+    @Test
+    fun `a mock never answers under the reserved Spektr path`() {
+        publish(
+            listOf("/{area}/admin/endpoints/reload", "/_spektr/admin/endpoints/reload").map { path ->
+                RestEndpointDefinition(HttpMethod.POST, path) { _ -> DynamicResponse(body = "mock") }
+            }
+        )
+
+        val request = MockServerHttpRequest.post("/_spektr/admin/endpoints/reload").build()
+        val serverRequest = ServerRequest.create(MockServerWebExchange.from(request), emptyList())
+
+        StepVerifier.create(routerManager.dynamicRouterFunction().route(serverRequest))
+            .verifyComplete()
+    }
 }

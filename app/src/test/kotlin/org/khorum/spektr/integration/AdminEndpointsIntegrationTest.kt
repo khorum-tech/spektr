@@ -42,7 +42,7 @@ class AdminEndpointsIntegrationTest {
     @Test
     fun `reload without a token is rejected`() {
         webTestClient.post()
-            .uri("/admin/endpoints/reload")
+            .uri("/_spektr/admin/endpoints/reload")
             .exchange()
             .expectStatus().isUnauthorized
             .expectHeader().valueEquals("WWW-Authenticate", "Bearer realm=\"spektr-admin\"")
@@ -51,7 +51,7 @@ class AdminEndpointsIntegrationTest {
     @Test
     fun `reload with a wrong token is rejected`() {
         webTestClient.post()
-            .uri("/admin/endpoints/reload")
+            .uri("/_spektr/admin/endpoints/reload")
             .header("Authorization", "Bearer not-the-admin-token")
             .exchange()
             .expectStatus().isUnauthorized
@@ -61,7 +61,7 @@ class AdminEndpointsIntegrationTest {
     fun `upload without a token is rejected and nothing is stored`() {
         val before = storedJars().size
         webTestClient.post()
-            .uri("/admin/endpoints/upload")
+            .uri("/_spektr/admin/endpoints/upload")
             .contentType(MediaType.MULTIPART_FORM_DATA)
             .body(BodyInserters.fromMultipartData(jarPart(FileSystemResource(TestJars.exampleJar))))
             .exchange()
@@ -73,7 +73,7 @@ class AdminEndpointsIntegrationTest {
     @Test
     fun `reload with the token returns REST and SOAP counts`() {
         webTestClient.post()
-            .uri("/admin/endpoints/reload")
+            .uri("/_spektr/admin/endpoints/reload")
             .header("Authorization", "Bearer $TOKEN")
             .exchange()
             .expectStatus().isOk
@@ -113,7 +113,8 @@ class AdminEndpointsIntegrationTest {
 
     @Test
     fun `upload of a valid JAR is stored under a server name and loaded`() {
-        val named = object : FileSystemResource(TestJars.exampleJar) {
+        val changed = TestJars.copyWithExtraEntry(TestJars.exampleJar, Files.createTempFile("changed", ".jar"), "valid")
+        val named = object : FileSystemResource(changed) {
             override fun getFilename() = "../../escape.jar"
         }
         val before = storedJars().size
@@ -131,8 +132,45 @@ class AdminEndpointsIntegrationTest {
         assertTrue(stagedFiles().isEmpty())
     }
 
+    @Test
+    fun `uploading a JAR that is already loaded stores nothing new`() {
+        val before = storedJars().size
+
+        upload(FileSystemResource(TestJars.exampleJar))
+            .expectStatus().isOk
+            .expectBody().jsonPath("$.alreadyLoaded").isEqualTo(true)
+
+        assertEquals(before, storedJars().size)
+        assertTrue(stagedFiles().isEmpty())
+    }
+
+    @Test
+    fun `uploading the same new JAR twice stores it once`() {
+        val jar = TestJars.copyWithExtraEntry(TestJars.exampleJar, Files.createTempFile("twice", ".jar"), "twice")
+        val before = storedJars().size
+
+        upload(FileSystemResource(jar))
+            .expectStatus().isOk
+            .expectBody().jsonPath("$.alreadyLoaded").isEqualTo(false)
+        upload(FileSystemResource(jar))
+            .expectStatus().isOk
+            .expectBody().jsonPath("$.alreadyLoaded").isEqualTo(true)
+
+        assertEquals(before + 1, storedJars().size)
+        assertTrue(stagedFiles().isEmpty())
+    }
+
+    @Test
+    fun `the old admin path is not an admin route`() {
+        webTestClient.post()
+            .uri("/admin/endpoints/reload")
+            .header("Authorization", "Bearer $TOKEN")
+            .exchange()
+            .expectStatus().isNotFound
+    }
+
     private fun upload(resource: Resource) = webTestClient.post()
-        .uri("/admin/endpoints/upload")
+        .uri("/_spektr/admin/endpoints/upload")
         .header("Authorization", "Bearer $TOKEN")
         .contentType(MediaType.MULTIPART_FORM_DATA)
         .body(BodyInserters.fromMultipartData(jarPart(resource)))

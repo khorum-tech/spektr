@@ -136,6 +136,9 @@ jib {
         }
     }
     container {
+        // Run as the base image's unprivileged "nobody" user. Mounted JAR directories only need to be readable;
+        // uploads (when the admin API is on) go to java.io.tmpdir, which that user can write.
+        user = "65534:65534"
         ports = listOf("8080")
         environment = mapOf(
             "ENDPOINT_JARS_DIR" to "/app/endpoint-jars"
