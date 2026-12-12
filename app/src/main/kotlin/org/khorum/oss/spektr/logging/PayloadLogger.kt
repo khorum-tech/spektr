@@ -2,13 +2,11 @@ package org.khorum.oss.spektr.logging
 
 import org.khorum.oss.spektr.config.SpektrProperties
 import org.khorum.oss.spektr.utils.Loggable
-import org.springframework.stereotype.Component
 
 /**
  * Logs mock request and response payloads when `spektr.logging.payloads.enabled` is set.
  * Everything it logs goes through [PayloadRedactor] first.
  */
-@Component
 class PayloadLogger(properties: SpektrProperties = SpektrProperties()) : Loggable {
     private val config = properties.logging.payloads
     private val redactor = PayloadRedactor(config.redactKeys, config.maxLength)

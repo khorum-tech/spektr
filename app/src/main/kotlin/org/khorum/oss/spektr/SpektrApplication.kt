@@ -1,14 +1,30 @@
 package org.khorum.oss.spektr
 
+import org.khorum.oss.spektr.config.ConfigException
 import org.khorum.oss.spektr.config.SpektrProperties
-import org.springframework.boot.autoconfigure.SpringBootApplication
-import org.springframework.boot.context.properties.EnableConfigurationProperties
-import org.springframework.boot.runApplication
+import org.khorum.oss.spektr.server.SpektrServer
+import kotlin.system.exitProcess
 
-@SpringBootApplication
-@EnableConfigurationProperties(SpektrProperties::class)
-class SpektrApplication
-
+/**
+ * Starts Spektr. Settings come from `--key=value` arguments, system properties, environment
+ * variables and an optional config file; see [org.khorum.oss.spektr.config.ConfigSource].
+ */
 fun main(args: Array<String>) {
-	runApplication<SpektrApplication>(*args)
+    val server = try {
+        SpektrServer(SpektrProperties.load(args)).start()
+    } catch (e: ConfigException) {
+        startupFailed(e.message)
+    } catch (e: IllegalStateException) {
+        startupFailed(e.message)
+    } catch (@Suppress("TooGenericExceptionCaught") e: Exception) {
+        // For example the port is taken. Exit rather than leave the server's threads running.
+        e.printStackTrace()
+        startupFailed(e.message)
+    }
+    Runtime.getRuntime().addShutdownHook(Thread({ server.stop() }, "spektr-shutdown"))
+}
+
+private fun startupFailed(message: String?): Nothing {
+    System.err.println("Spektr could not start: $message")
+    exitProcess(1)
 }

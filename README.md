@@ -64,7 +64,7 @@ repositories {
 ### 1. Build the application
 
 ```shell
-./gradlew :app:bootJar
+./gradlew :app:installDist
 ```
 
 ### 2. Create an endpoint JAR
@@ -137,7 +137,7 @@ com.example.endpoints.MyEndpoints
 ### 3. Run the server
 
 ```shell
-java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
+app/build/install/app/bin/app --endpoint-jars.dir=./my-jars
 ```
 
 ## Configuration
@@ -147,6 +147,7 @@ java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
 | Property | Default | Description |
 |----------|---------|-------------|
 | `endpoint-jars.dir` | `./endpoint-jars` | Directory containing endpoint JAR files |
+| `server.port` | `8080` | HTTP port (HTTP/1.1 and cleartext HTTP/2 on the same port) |
 | `spektr.rest.enabled` | `true` | Enable or disable REST endpoint loading |
 | `spektr.soap.enabled` | `true` | Enable or disable SOAP endpoint loading |
 | `spektr.admin.enabled` | `false` | Turn on the HTTP admin API (`/_spektr/admin/endpoints`), see [Admin API](#admin-api) |
@@ -162,11 +163,14 @@ java -jar app/build/libs/app-*-boot.jar --endpoint-jars.dir=./my-jars
 | Variable | Description |
 |----------|-------------|
 | `ENDPOINT_JARS_DIR` | Override the endpoint JARs directory |
+| `SERVER_PORT` | HTTP port (default `8080`) |
 | `SPEKTR_REST_ENABLED` | Enable/disable REST support (`true`/`false`) |
 | `SPEKTR_SOAP_ENABLED` | Enable/disable SOAP support (`true`/`false`) |
 | `SPEKTR_ADMIN_ENABLED` | Turn on the admin API (`true`/`false`, default `false`) |
 | `SPEKTR_ADMIN_TOKEN` | Bearer token for the admin API |
 | `SPEKTR_LOG_PAYLOADS` | Log redacted request and response bodies (`true`/`false`, default `false`) |
+| `SPEKTR_LOG_LEVEL` | Log level for Spektr's own loggers (default `INFO`) |
+| `SPEKTR_CONFIG_FILE` | A YAML or `.properties` file with any of the properties above |
 | `JAVA_TOOL_OPTIONS` | JVM options, read by the JVM itself (works with the published image) |
 
 ### Logging
@@ -207,22 +211,19 @@ spektr:
 
 ### Custom Configuration
 
-You can inject additional configuration using Spring Boot's standard mechanisms:
+Every property can be set, highest precedence first, as:
 
-**Environment variable:**
+1. a command-line argument: `--spektr.admin.enabled=true`
+2. a Java system property: `-Dspektr.admin.enabled=true`
+3. an environment variable: the property in upper case with `.` as `_` and `-` dropped or turned into
+   `_`, such as `SPEKTR_ADMIN_ENABLED` or `SPEKTR_ADMIN_MAX_UPLOAD_SIZE`
+4. a config file named by `SPEKTR_CONFIG_FILE` (or `--spektr.config.file=...`), YAML or `.properties`:
+
 ```shell
-SPRING_CONFIG_IMPORT=optional:file:./my-config.yaml
+SPEKTR_CONFIG_FILE=./my-config.yaml app/build/install/app/bin/app
 ```
 
-**Command line:**
-```shell
-java -jar app.jar --spring.config.import=optional:file:./my-config.yaml
-```
-
-**Multiple config files:**
-```shell
-java -jar app.jar --spring.config.additional-location=file:./custom.yaml
-```
+A missing config file or a bad value stops startup with a message naming the property.
 
 ## Docker
 
@@ -255,7 +256,7 @@ The published image is built with Jib. To build the same image into your local D
 
 ```shell
 docker run -p 8080:8080 \
-  -e SPRING_CONFIG_IMPORT=optional:file:/app/config/custom.yaml \
+  -e SPEKTR_CONFIG_FILE=/app/config/custom.yaml \
   -v /my/config:/app/config:ro \
   -v /my/jars:/app/endpoint-jars:ro \
   khorum/spektr:latest
@@ -549,31 +550,16 @@ class MixedEndpoints : EndpointModule {
 
 ## Logging
 
-Spektr logs incoming requests, matched endpoints, and responses. Configure log levels in your `application.yaml`:
+Spektr logs to the console. Set `SPEKTR_LOG_LEVEL` to change the level of its own loggers
+(default `INFO`):
 
-### INFO level (default) - shows matched endpoints and response status
-
-```yaml
-logging:
-  level:
-    org.khorum.oss.spektr.service: INFO
+```shell
+SPEKTR_LOG_LEVEL=DEBUG app/build/install/app/bin/app
 ```
 
-Example output:
-```
-Matched endpoint: GET /api/house/{id} -> /api/house/123
-Path variables: {id=123}
-Request body: 45 bytes
-Returning response: status=200, body type=House
-```
-
-### DEBUG level - includes full request/response bodies
-
-```yaml
-logging:
-  level:
-    org.khorum.oss.spektr.service: DEBUG
-```
+At `INFO` each request logs one line, such as
+`GET /api/house/{id} 200 3ms correlationId=4f1c...`; see [Logging](#logging) under Configuration
+for the correlation ID and for payload logging.
 
 ## Integration Testing
 
@@ -614,10 +600,10 @@ See [Testing with Testcontainers](docs/testing.md) for full documentation.
 ./gradlew test
 ```
 
-### Run locally with test profile
+### Run locally with the example endpoints
 
 ```shell
-./gradlew :app:bootRun --args='--spring.profiles.active=test'
+./gradlew :app:run --args='--endpoint-jars.dir=../examples/docker/endpoint-jars'
 ```
 
 ## License

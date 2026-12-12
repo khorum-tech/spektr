@@ -107,12 +107,14 @@ docker compose restart
 | `SPEKTR_ADMIN_ENABLED` | `false` | Turn on the admin API (upload and reload over HTTP) |
 | `SPEKTR_ADMIN_TOKEN` | (empty) | Bearer token for the admin API, at least 16 characters |
 | `SPEKTR_LOG_PAYLOADS` | `false` | Log request and response bodies, with sensitive values redacted |
+| `SPEKTR_LOG_LEVEL` | `INFO` | Log level for Spektr's own loggers |
+| `SPEKTR_CONFIG_FILE` | (none) | A YAML or `.properties` file with Spektr properties |
 | `JAVA_TOOL_OPTIONS` | (empty) | JVM options (works with the published image) |
 | `JAVA_OPTS` | (empty) | JVM options, only for the `Dockerfile` build used by Docker Compose |
 
 ## Health Check
 
-Spektr exposes Spring Boot Actuator health endpoint:
+Spektr answers health checks at `/actuator/health` (kept from earlier versions) and `/_spektr/health`:
 
 ```bash
 curl http://localhost:8080/actuator/health

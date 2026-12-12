@@ -2,12 +2,24 @@ package org.khorum.oss.spektr.service
 
 import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
 import org.khorum.oss.spektr.dsl.soap.SoapEndpointDefinition
+import org.khorum.oss.spektr.http.PathPattern
 import org.khorum.oss.spektr.utils.Loggable
-import org.springframework.stereotype.Component
 import java.io.Closeable
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicReference
+
+/** A REST endpoint with its path pattern compiled once, when its generation was built. */
+class RestRoute(val definition: RestEndpointDefinition, val pattern: PathPattern = PathPattern.compile(definition.path)) {
+    /** The route as logged: method and path template. */
+    val label: String get() = "${definition.method} ${definition.path}"
+}
+
+/** A SOAP endpoint with its path pattern compiled once, when its generation was built. */
+class SoapRoute(val definition: SoapEndpointDefinition, val pattern: PathPattern = PathPattern.compile(definition.path)) {
+    /** The route as logged: path template and SOAP action. */
+    val label: String get() = "POST ${definition.path} SOAPAction=${definition.soapAction}"
+}
 
 /**
  * One loaded set of REST and SOAP endpoints and the class loader their handlers came from.
@@ -18,8 +30,8 @@ import java.util.concurrent.atomic.AtomicReference
  */
 class EndpointGeneration(
     val id: Long,
-    val rest: List<RestEndpointDefinition>,
-    val soap: List<SoapEndpointDefinition>,
+    val rest: List<RestRoute>,
+    val soap: List<SoapRoute>,
     private val classLoader: Closeable? = null
 ) : Loggable {
     // Requests in flight, or CLOSED once the generation was replaced and its loader closed.
@@ -66,7 +78,6 @@ class EndpointGeneration(
 }
 
 /** Holds the endpoint generation being served. REST and SOAP endpoints are always swapped together. */
-@Component
 class EndpointCatalog {
     private val current = AtomicReference(EndpointGeneration.empty())
 

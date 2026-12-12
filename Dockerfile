@@ -30,8 +30,8 @@ RUN chmod +x gradlew && ./gradlew :app:dependencies --no-daemon || true
 # Copy source code
 COPY app/src app/src
 
-# Build the application
-RUN ./gradlew :app:bootJar --no-daemon
+# Build the application: its classes and dependency JARs in app/build/install/app/lib
+RUN ./gradlew :app:installDist --no-daemon
 
 # Runtime stage
 FROM eclipse-temurin:21-jre-alpine
@@ -46,7 +46,7 @@ RUN addgroup -S spektr && adduser -S -G spektr -H -h /app spektr && \
     mkdir -p /app/endpoint-jars
 
 # Copy the built application
-COPY --from=build /app/app/build/libs/*-boot.jar app.jar
+COPY --from=build /app/app/build/install/app/lib /app/lib
 
 USER spektr
 
@@ -58,4 +58,4 @@ ENV ENDPOINT_JARS_DIR=/app/endpoint-jars
 ENV JAVA_OPTS=""
 
 # Run the application
-ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS -jar app.jar --endpoint-jars.dir=$ENDPOINT_JARS_DIR"]
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS -cp '/app/lib/*' org.khorum.oss.spektr.SpektrApplicationKt --endpoint-jars.dir=$ENDPOINT_JARS_DIR"]

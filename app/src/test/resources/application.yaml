@@ -1,8 +1,0 @@
-spring:
-  main:
-    web-application-type: reactive
-
-endpoint-jars:
-  dir: ../examples/docker/endpoint-jars
-
-spektr:

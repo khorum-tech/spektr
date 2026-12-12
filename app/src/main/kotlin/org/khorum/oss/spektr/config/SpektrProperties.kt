@@ -1,24 +1,33 @@
 package org.khorum.oss.spektr.config
 
-import org.springframework.boot.context.properties.ConfigurationProperties
-import org.springframework.util.unit.DataSize
 import java.nio.file.Path
 
-@ConfigurationProperties(prefix = "spektr")
+/**
+ * Spektr's settings. [load] reads them from the command line, system properties, the environment
+ * and an optional config file, in that order of precedence; anything not set keeps its default.
+ */
 data class SpektrProperties(
+    /** Endpoint JARs loaded at startup. Spektr only reads this directory. */
+    val endpointJarsDir: String = DEFAULT_ENDPOINT_JARS_DIR,
+    val server: ServerProperties = ServerProperties(),
     val rest: ProtocolProperties = ProtocolProperties(),
     val soap: ProtocolProperties = ProtocolProperties(),
     val admin: AdminProperties = AdminProperties(),
     val logging: LoggingProperties = LoggingProperties()
 ) {
+    data class ServerProperties(
+        /** The HTTP port. 0 picks a free port. */
+        val port: Int = DEFAULT_PORT
+    )
+
     data class ProtocolProperties(
         val enabled: Boolean = true
     )
 
     /**
-     * The HTTP endpoints under /admin that upload endpoint JARs and reload them at runtime.
+     * The HTTP endpoints under `/_spektr/admin` that upload endpoint JARs and reload them at runtime.
      * They are off unless [enabled] is set, and then every call needs `Authorization: Bearer <token>`.
-     * The JARs in `endpoint-jars.dir` are always loaded at startup and are never written to.
+     * The JARs in the endpoint JAR directory are always loaded at startup and are never written to.
      */
     data class AdminProperties(
         val enabled: Boolean = false,
@@ -30,6 +39,9 @@ data class SpektrProperties(
     ) {
         val stagingDir: Path get() = Path.of(dir, "staging")
         val jarsDir: Path get() = Path.of(dir, "jars")
+
+        /** Where large multipart parts are buffered while a request is read. */
+        val incomingDir: Path get() = Path.of(dir, "incoming")
 
         companion object {
             const val MIN_TOKEN_LENGTH = 16
@@ -57,5 +69,50 @@ data class SpektrProperties(
                 "api_key", "apikey", "client_secret", "authorization", "ssn", "card_number", "cardnumber", "cvv"
             )
         }
+    }
+
+    companion object {
+        const val DEFAULT_ENDPOINT_JARS_DIR = "./endpoint-jars"
+        const val DEFAULT_PORT = 8080
+
+        /** Reads the settings for a run of Spektr. See [ConfigSource] for where each value can come from. */
+        fun load(
+            args: Array<String> = emptyArray(),
+            env: Map<String, String> = System.getenv(),
+            systemProperties: Map<String, String> = systemPropertyMap()
+        ): SpektrProperties = from(ConfigSource.of(args, env, systemProperties))
+
+        /** Builds the settings from [source], keeping the default for anything it doesn't set. */
+        fun from(source: ConfigSource): SpektrProperties {
+            val defaults = SpektrProperties()
+            val adminDefaults = defaults.admin
+            val payloadDefaults = defaults.logging.payloads
+            return SpektrProperties(
+                endpointJarsDir = source.string("endpoint-jars.dir", "ENDPOINT_JARS_DIR") ?: defaults.endpointJarsDir,
+                server = ServerProperties(
+                    port = source.int("server.port", "SERVER_PORT", "SPEKTR_PORT") ?: defaults.server.port
+                ),
+                rest = ProtocolProperties(source.boolean("spektr.rest.enabled") ?: true),
+                soap = ProtocolProperties(source.boolean("spektr.soap.enabled") ?: true),
+                admin = AdminProperties(
+                    enabled = source.boolean("spektr.admin.enabled") ?: adminDefaults.enabled,
+                    token = source.string("spektr.admin.token") ?: adminDefaults.token,
+                    dir = source.string("spektr.admin.dir") ?: adminDefaults.dir,
+                    maxUploadSize = source.dataSize("spektr.admin.max-upload-size")
+                        ?: adminDefaults.maxUploadSize
+                ),
+                logging = LoggingProperties(
+                    PayloadLoggingProperties(
+                        enabled = source.boolean("spektr.logging.payloads.enabled", "SPEKTR_LOG_PAYLOADS")
+                            ?: payloadDefaults.enabled,
+                        maxLength = source.int("spektr.logging.payloads.max-length") ?: payloadDefaults.maxLength,
+                        redactKeys = source.list("spektr.logging.payloads.redact-keys") ?: payloadDefaults.redactKeys
+                    )
+                )
+            )
+        }
+
+        private fun systemPropertyMap(): Map<String, String> =
+            System.getProperties().stringPropertyNames().associateWith { System.getProperty(it) }
     }
 }
