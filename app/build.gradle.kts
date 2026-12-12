@@ -114,7 +114,9 @@ tasks.test {
 
 jib {
     from {
-        image = "eclipse-temurin:21-jre-alpine"
+        // Distroless: Java 21 on Debian with no shell or package manager, so the image carries
+        // few OS packages to patch. Needs no registry login, unlike Docker Hardened Images.
+        image = "gcr.io/distroless/java21-debian12:nonroot"
         platforms {
             platform {
                 architecture = "amd64"

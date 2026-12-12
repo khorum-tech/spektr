@@ -1,0 +1,100 @@
+name: Docker Hub credential check
+description: >
+  Checks DOCKER_REGISTRY_USERNAME and DOCKER_REGISTRY_TOKEN before anything is built or pushed:
+  both set, no stray spaces or line breaks, accepted by Docker Hub, and allowed to push to the
+  repository. Fails with a message that says which of these is wrong. Never prints the secrets.
+
+inputs:
+  repository:
+    description: 'Docker Hub repository to push to, e.g. khorum/spektr'
+    required: true
+  username:
+    description: 'Docker Hub user name (pass secrets.DOCKER_REGISTRY_USERNAME)'
+    required: false
+    default: ''
+  token:
+    description: 'Docker Hub access token (pass secrets.DOCKER_REGISTRY_TOKEN)'
+    required: false
+    default: ''
+  movable-tags:
+    description: >
+      Space-separated tags the release moves to a new image, e.g. "latest". Fails if the
+      repository's immutable-tag rules cover one, since Docker Hub then refuses to move it.
+    required: false
+    default: 'latest'
+
+runs:
+  using: composite
+  steps:
+    - name: Check Docker Hub credentials
+      shell: bash
+      env:
+        REPOSITORY: ${{ inputs.repository }}
+        MOVABLE_TAGS: ${{ inputs.movable-tags }}
+        DH_USERNAME: ${{ inputs.username }}
+        DH_TOKEN: ${{ inputs.token }}
+      run: |
+        set -euo pipefail
+        fail() { echo "::error title=Docker Hub credentials::$1"; echo "- **Docker Hub:** $1" >> "$GITHUB_STEP_SUMMARY"; exit 1; }
+
+        missing=""
+        [ -n "$DH_USERNAME" ] || missing="$missing DOCKER_REGISTRY_USERNAME"
+        [ -n "$DH_TOKEN" ] || missing="$missing DOCKER_REGISTRY_TOKEN"
+        [ -z "$missing" ] || fail "Missing secrets:$missing. Add them to the repository, the organization or the docker-hub environment."
+
+        for name in DH_USERNAME DH_TOKEN; do
+          value="${!name}"
+          trimmed="$(printf '%s' "$value" | sed -e 's/^[[:space:]]*//' -e 's/[[:space:]]*$//')"
+          if [ "$value" != "$trimmed" ]; then
+            label=DOCKER_REGISTRY_USERNAME; [ "$name" = DH_TOKEN ] && label=DOCKER_REGISTRY_TOKEN
+            fail "$label starts or ends with a space or line break. Save it again without them."
+          fi
+        done
+
+        # Ask Docker Hub's token service for pull and push on the repository. A 401 means the user
+        # name or token is wrong (or the token was revoked or expired). A token that comes back
+        # without "push" signs in but can't push there (a read-only token, or an account without
+        # write access to that namespace).
+        body="$(mktemp)"
+        code="$(curl -sS -o "$body" -w '%{http_code}' -u "$DH_USERNAME:$DH_TOKEN" \
+          "https://auth.docker.io/token?service=registry.docker.io&scope=repository:${REPOSITORY}:pull,push")" || code="000"
+        case "$code" in
+          200) ;;
+          401) rm -f "$body"; fail "Docker Hub rejected the user name or token. Check that DOCKER_REGISTRY_USERNAME is the Docker Hub account name and DOCKER_REGISTRY_TOKEN is a current access token for that account." ;;
+          *) rm -f "$body"; fail "Docker Hub's token service answered HTTP $code. Try again later." ;;
+        esac
+
+        jwt="$(jq -r '.token // .access_token // empty' "$body")"
+        rm -f "$body"
+        payload="$(printf '%s' "$jwt" | cut -d. -f2 | tr '_-' '/+')"
+        while [ $(( ${#payload} % 4 )) -ne 0 ]; do payload="${payload}="; done
+        actions="$(printf '%s' "$payload" | base64 -d 2>/dev/null \
+          | jq -r --arg repo "$REPOSITORY" '[.access[]? | select(.name == $repo) | .actions[]] | join(",")' 2>/dev/null || true)"
+
+        if [ -z "$actions" ] && [ -z "$payload" ]; then
+          echo "::warning::Docker Hub accepted the credentials but its token could not be read, so push access was not checked."
+        else
+          case ",$actions," in
+            *,push,*) echo "Docker Hub accepts the credentials and allows push to $REPOSITORY." ;;
+            *) fail "The credentials sign in, but Docker Hub only allows '${actions:-nothing}' on $REPOSITORY, not push. Use a Read & Write access token for an account that can push to $REPOSITORY." ;;
+          esac
+        fi
+
+        # Docker Hub refuses to move a tag that its immutable-tag rules cover (403 "denied"), so a
+        # rule like ".*" lets the version tag push and then stops "latest" from moving.
+        [ -n "$MOVABLE_TAGS" ] || exit 0
+        settings="$(curl -sS -m 20 "https://hub.docker.com/v2/repositories/${REPOSITORY}/" | jq -c '.immutable_tags_settings // empty' 2>/dev/null || true)"
+        if [ -z "$settings" ]; then
+          echo "::warning::Could not read the immutable-tag settings of $REPOSITORY, so they were not checked."
+          exit 0
+        fi
+        [ "$(jq -r '.enabled' <<<"$settings")" = true ] || exit 0
+        while IFS= read -r rule; do
+          [ -n "$rule" ] || continue
+          for tag in $MOVABLE_TAGS; do
+            if printf '%s\n' "$tag" | grep -Eqx -- "$rule" 2>/dev/null; then
+              fail "Immutable tags are on for $REPOSITORY and the rule '$rule' covers '$tag', so Docker Hub won't let the release move it. In the repository's Settings on Docker Hub, change the rule to cover only version tags (for example [0-9]+\.[0-9]+\.[0-9]+)."
+            fi
+          done
+        done < <(jq -r '.rules[]?' <<<"$settings")
+        echo "No immutable-tag rule on $REPOSITORY covers: $MOVABLE_TAGS."
