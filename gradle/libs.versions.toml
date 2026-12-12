@@ -1,10 +1,10 @@
 [versions]
-kotlin = "2.3.0"
+kotlin = "2.5.0"
 spring-boot = "4.1.0-M1"
 spring-dependency-management = "1.1.7"
 detekt = "1.23.8"
-dokka = "2.1.0"
-kover = "0.9.4"
+dokka = "2.3.1"
+kover = "0.9.11"
 sonarqube = "7.0.0.6105"
 maven-publish = "0.37.0"
 jib = "3.5.3"
