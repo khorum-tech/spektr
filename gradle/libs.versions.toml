@@ -17,7 +17,7 @@ kotlin-logging = "4.0.0-beta-2"
 mockito-kotlin = "5.4.0"
 testcontainers = "2.0.3"
 jakarta-xml-bind = "4.0.2"
-jaxb-runtime = "4.0.5"
+jaxb-runtime = "4.0.9"
 wsdl4j = "1.6.3"
 
 [libraries]
