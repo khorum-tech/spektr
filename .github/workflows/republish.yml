@@ -70,7 +70,8 @@ jobs:
         run: |
           set -euo pipefail
           digest_of() {
-            docker buildx imagetools inspect "$1" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true
+            local ref="$1"
+            docker buildx imagetools inspect "$ref" --format '{{json .Manifest.Digest}}' 2>/dev/null | tr -d '"' || true
           }
 
           pom="https://repo1.maven.org/maven2/org/khorum/oss/spektr/spektr-app/$VERSION/spektr-app-$VERSION.pom"
