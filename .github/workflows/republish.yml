@@ -9,6 +9,8 @@ run-name: Republish ${{ inputs.tag }}${{ inputs.check-only && ' (check only)' ||
 #                        "latest" still has to move.
 #   Maven Central        published from the tag only if repo1.maven.org has no spektr-app X.Y.Z.
 #                        Central versions can't be replaced, so it never uploads one twice.
+#                        A fresh release can take about 30 minutes to reach repo1, so wait for
+#                        it before republishing (an early run fails at Central's duplicate check).
 #   latest               pointed at the tested digest, once Central has the release, and only
 #                        when the tag is the newest release tag (an old tag never moves latest).
 #   GitHub release       created if missing; an existing one is left alone.

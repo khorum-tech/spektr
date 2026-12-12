@@ -16,6 +16,12 @@ inputs:
     description: 'Docker Hub access token (pass secrets.DOCKER_REGISTRY_TOKEN)'
     required: false
     default: ''
+  movable-tags:
+    description: >
+      Space-separated tags the release moves to a new image, e.g. "latest". Fails if the
+      repository's immutable-tag rules cover one, since Docker Hub then refuses to move it.
+    required: false
+    default: 'latest'
 
 runs:
   using: composite
@@ -24,6 +30,7 @@ runs:
       shell: bash
       env:
         REPOSITORY: ${{ inputs.repository }}
+        MOVABLE_TAGS: ${{ inputs.movable-tags }}
         DH_USERNAME: ${{ inputs.username }}
         DH_TOKEN: ${{ inputs.token }}
       run: |
@@ -66,9 +73,28 @@ runs:
 
         if [ -z "$actions" ] && [ -z "$payload" ]; then
           echo "::warning::Docker Hub accepted the credentials but its token could not be read, so push access was not checked."
+        else
+          case ",$actions," in
+            *,push,*) echo "Docker Hub accepts the credentials and allows push to $REPOSITORY." ;;
+            *) fail "The credentials sign in, but Docker Hub only allows '${actions:-nothing}' on $REPOSITORY, not push. Use a Read & Write access token for an account that can push to $REPOSITORY." ;;
+          esac
+        fi
+
+        # Docker Hub refuses to move a tag that its immutable-tag rules cover (403 "denied"), so a
+        # rule like ".*" lets the version tag push and then stops "latest" from moving.
+        [ -n "$MOVABLE_TAGS" ] || exit 0
+        settings="$(curl -sS -m 20 "https://hub.docker.com/v2/repositories/${REPOSITORY}/" | jq -c '.immutable_tags_settings // empty' 2>/dev/null || true)"
+        if [ -z "$settings" ]; then
+          echo "::warning::Could not read the immutable-tag settings of $REPOSITORY, so they were not checked."
           exit 0
         fi
-        case ",$actions," in
-          *,push,*) echo "Docker Hub accepts the credentials and allows push to $REPOSITORY." ;;
-          *) fail "The credentials sign in, but Docker Hub only allows '${actions:-nothing}' on $REPOSITORY, not push. Use a Read & Write access token for an account that can push to $REPOSITORY." ;;
-        esac
+        [ "$(jq -r '.enabled' <<<"$settings")" = true ] || exit 0
+        while IFS= read -r rule; do
+          [ -n "$rule" ] || continue
+          for tag in $MOVABLE_TAGS; do
+            if printf '%s\n' "$tag" | grep -Eqx -- "$rule" 2>/dev/null; then
+              fail "Immutable tags are on for $REPOSITORY and the rule '$rule' covers '$tag', so Docker Hub won't let the release move it. In the repository's Settings on Docker Hub, change the rule to cover only version tags (for example [0-9]+\.[0-9]+\.[0-9]+)."
+            fi
+          done
+        done < <(jq -r '.rules[]?' <<<"$settings")
+        echo "No immutable-tag rule on $REPOSITORY covers: $MOVABLE_TAGS."
