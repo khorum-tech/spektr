@@ -1,50 +1,28 @@
+# Dependency updates arrive as one pull request a week, covering every ecosystem below.
+# Gradle versions come from gradle/libs.versions.toml. Because every update shares the one
+# pull request, all Jackson artifacts always move together and the image never mixes versions.
 version: 2
 
-updates:
-  # --- Gradle dependencies ---
-  - package-ecosystem: "gradle"
-    directory: "/"
+multi-ecosystem-groups:
+  dependencies:
     schedule:
-      interval: "weekly"
-      day: "monday"
+      interval: weekly
+      day: monday
       time: "06:00"
-    open-pull-requests-limit: 10
-    groups:
-      # Group Spring Boot updates into a single PR
-      spring-boot:
-        patterns:
-          - "org.springframework.boot*"
-          - "org.springframework*"
-          - "io.spring*"
-      # Group Kotlin updates into a single PR
-      kotlin:
-        patterns:
-          - "org.jetbrains.kotlin*"
-          - "org.jetbrains*"
-      # Move every Jackson artifact together, so the image never mixes Jackson versions
-      jackson:
-        patterns:
-          - "tools.jackson*"
-          - "com.fasterxml.jackson*"
-      # Group test libraries together
-      testing:
-        patterns:
-          - "org.junit*"
-          - "io.mockk*"
-          - "io.kotest*"
-          - "org.testcontainers*"
+
+updates:
+  - package-ecosystem: gradle
+    directory: /
+    patterns: ['*']
+    multi-ecosystem-group: dependencies
     labels:
       - "dependencies"
       - "gradle"
 
-  # --- GitHub Actions themselves ---
-  - package-ecosystem: "github-actions"
-    directory: "/"
-    schedule:
-      interval: "weekly"
-      day: "monday"
-      time: "06:00"
-    open-pull-requests-limit: 5
+  - package-ecosystem: github-actions
+    directory: /
+    patterns: ['*']
+    multi-ecosystem-group: dependencies
     labels:
       - "dependencies"
       - "github-actions"
