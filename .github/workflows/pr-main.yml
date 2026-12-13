@@ -13,14 +13,14 @@ concurrency:
 
 jobs:
   build-check:
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
     with:
       java-version: '21'
       build-tasks: 'classes testClasses'
 
   test-app:
     needs: build-check
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
     permissions:
       contents: read
       pull-requests: write
@@ -47,13 +47,16 @@ jobs:
       - name: Build Spektr image with Jib
         run: ./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64 --no-daemon
 
-      # Report only for now: shows what the image carries, split into base-image packages and jars.
-      # Once Spring is out, set fail-on (e.g. CRITICAL,HIGH) to make findings block the PR.
+      # Blocks the PR when a jar in the image has a Critical or High finding with a fix available.
+      # Base-image packages are reported but don't fail the PR: the distroless base is updated separately.
       - name: Scan Spektr image
-        uses: khorum-tech/public-cicd/.github/actions/trivy-image-scan@5b03fe520ab329f5e2a9a177e4d28c6b187e24be # public-cicd main (PR 9 merge)
+        uses: khorum-tech/public-cicd/.github/actions/trivy-image-scan@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
         with:
           image-ref: spektr:local
           report-name: trivy-spektr-pr
+          fail-on: CRITICAL,HIGH
+          fail-on-pkg-types: library
+          fail-on-fixable-only: 'true'
 
       - name: Build test-api JARs
         run: |
@@ -70,7 +73,7 @@ jobs:
     needs: build-check
     permissions:
       contents: read
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
     with:
       mode: dry-run
       module: ':app'
@@ -100,7 +103,7 @@ jobs:
 
   detekt-check:
     needs: build-check
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
     with:
       java-version: '21'
 
@@ -108,7 +111,7 @@ jobs:
   coverage-and-sonar:
     name: Coverage Upload & SonarCloud
     needs: test-app
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
     with:
       sonar-enabled: true
     secrets:
@@ -124,7 +127,7 @@ jobs:
       - detekt-check
       - coverage-and-sonar
     if: always()
-    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@8b113ba7b1bfa802f039e52a77b7c42235e115d6 # public-cicd main (PR 8 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
     with:
       runs-on: ubuntu-latest
       workflow_name: ${{ github.workflow }}

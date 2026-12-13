@@ -33,8 +33,8 @@ subprojects {
 		apply(plugin = "org.springframework.boot")
 		apply(plugin = "io.spring.dependency-management")
 
-		// Override jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
-		ext["jackson-bom.version"] = rootProject.libs.versions.jackson.bom.get()
+		// Keep the examples on the same Jackson line as the app (version in gradle/libs.versions.toml).
+		ext["jackson-bom.version"] = rootProject.libs.versions.jackson.get()
 	}
 
 	repositories {
