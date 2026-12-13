@@ -11,10 +11,11 @@ jib = "3.5.3"
 spektr-dsl = "1.1.1"
 spektr-test = "1.2.0"
 spektr-plugin = "1.1.1"
-# Overrides the Spring Boot jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
-jackson-bom = "3.1.0"
+# The one Jackson line (3.x, tools.jackson) for the app and, through the Spring Boot BOM override, the examples.
+# 3.1.9 is the latest 3.1 LTS patch; it clears the jackson-core and jackson-databind findings in the image scan.
+jackson = "3.1.9"
 jetty = "12.1.16"
-logback = "1.5.25"
+logback = "1.5.34"
 snakeyaml-engine = "3.2"
 junit-bom = "6.0.2"
 kotlinx-coroutines = "1.10.2"
@@ -51,7 +52,7 @@ jackson-module-kotlin = { module = "tools.jackson.module:jackson-module-kotlin" 
 junit-platform-launcher = { module = "org.junit.platform:junit-platform-launcher" }
 
 # Pinned versions
-jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson-bom" }
+jackson-bom = { module = "tools.jackson:jackson-bom", version.ref = "jackson" }
 jetty-server = { module = "org.eclipse.jetty:jetty-server", version.ref = "jetty" }
 jetty-http2-server = { module = "org.eclipse.jetty.http2:jetty-http2-server", version.ref = "jetty" }
 logback-classic = { module = "ch.qos.logback:logback-classic", version.ref = "logback" }

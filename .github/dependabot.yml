@@ -21,6 +21,11 @@ updates:
         patterns:
           - "org.jetbrains.kotlin*"
           - "org.jetbrains*"
+      # Move every Jackson artifact together, so the image never mixes Jackson versions
+      jackson:
+        patterns:
+          - "tools.jackson*"
+          - "com.fasterxml.jackson*"
       # Group test libraries together
       testing:
         patterns:
