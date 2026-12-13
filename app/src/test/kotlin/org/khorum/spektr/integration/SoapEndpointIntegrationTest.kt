@@ -1,122 +1,74 @@
 package org.khorum.spektr.integration
 
+import org.junit.jupiter.api.AfterAll
 import org.junit.jupiter.api.Test
-import org.khorum.oss.spektr.SpektrApplication
-import org.springframework.beans.factory.annotation.Autowired
-import org.springframework.boot.test.context.SpringBootTest
-import org.springframework.boot.webtestclient.autoconfigure.AutoConfigureWebTestClient
-import org.springframework.http.MediaType
-import org.springframework.test.web.reactive.server.WebTestClient
+import org.junit.jupiter.api.TestInstance
+import org.khorum.spektr.support.TestServer
+import org.khorum.spektr.support.TestServer.Companion.json
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 
-@SpringBootTest(classes = [SpektrApplication::class], webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
-@AutoConfigureWebTestClient
+/** SOAP mocks from the example JARs, served over real HTTP next to the REST ones. */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
 class SoapEndpointIntegrationTest {
 
-    @Autowired
-    private lateinit var webTestClient: WebTestClient
+    private val server = TestServer()
+
+    @AfterAll
+    fun stop() = server.close()
+
+    private fun envelope(body: String) = """
+        <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
+          <soap:Body>
+            $body
+          </soap:Body>
+        </soap:Envelope>
+    """.trimIndent()
+
+    private fun soap(path: String, action: String, body: String) =
+        server.post(path, envelope(body), "SOAPAction" to "\"$action\"", "Content-Type" to "text/xml")
 
     @Test
     fun `SOAP endpoint returns correct response for ListGhosts action`() {
-        val soapRequest = """
-            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-              <soap:Body>
-                <ListGhosts xmlns="http://org.khorum-oss.com/ghost-book"/>
-              </soap:Body>
-            </soap:Envelope>
-        """.trimIndent()
+        val response = soap("/ws", "ListGhosts", """<ListGhosts xmlns="http://org.khorum-oss.com/ghost-book"/>""")
 
-        webTestClient.post()
-            .uri("/ws")
-            .header("SOAPAction", "\"ListGhosts\"")
-            .contentType(MediaType.TEXT_XML)
-            .bodyValue(soapRequest)
-            .exchange()
-            .expectStatus().isOk
-            .expectHeader().contentTypeCompatibleWith(MediaType.TEXT_XML)
-            .expectBody(String::class.java)
-            .value {
-                val body = requireNotNull(it)
-                assert(body.contains("listGhostsResponse")) { "Response should contain listGhostsResponse element" }
-                assert(body.contains("Poltergeist")) { "Response should contain ghost type" }
-            }
+        assertEquals(200, response.statusCode())
+        assertTrue(response.headers().firstValue("Content-Type").get().startsWith("text/xml"))
+        assertTrue(response.body().contains("listGhostsResponse"))
+        assertTrue(response.body().contains("Poltergeist"))
     }
 
     @Test
     fun `SOAP endpoint returns correct response for GetGhost action`() {
-        val soapRequest = """
-            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-              <soap:Body>
-                <GetGhost xmlns="http://org.khorum-oss.com/ghost-book">
-                  <type>OBAKE</type>
-                </GetGhost>
-              </soap:Body>
-            </soap:Envelope>
-        """.trimIndent()
+        val response = soap(
+            "/ws", "GetGhost",
+            """<GetGhost xmlns="http://org.khorum-oss.com/ghost-book"><type>OBAKE</type></GetGhost>"""
+        )
 
-        webTestClient.post()
-            .uri("/ws")
-            .header("SOAPAction", "\"GetGhost\"")
-            .contentType(MediaType.TEXT_XML)
-            .bodyValue(soapRequest)
-            .exchange()
-            .expectStatus().isOk
-            .expectHeader().contentTypeCompatibleWith(MediaType.TEXT_XML)
-            .expectBody(String::class.java)
-            .value {
-                val body = requireNotNull(it)
-                assert(body.contains("getGhostResponse")) { "Response should contain getGhostResponse element" }
-                assert(body.contains("OBAKE")) { "Response should contain ghost type" }
-                assert(body.contains("Nippon")) { "Response should contain origin" }
-            }
+        assertEquals(200, response.statusCode())
+        assertTrue(response.headers().firstValue("Content-Type").get().startsWith("text/xml"))
+        assertTrue(response.body().contains("getGhostResponse"))
+        assertTrue(response.body().contains("OBAKE"))
+        assertTrue(response.body().contains("Nippon"))
     }
 
     @Test
     fun `SOAP endpoint with unknown action returns 404`() {
-        val soapRequest = """
-            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-              <soap:Body>
-                <UnknownAction/>
-              </soap:Body>
-            </soap:Envelope>
-        """.trimIndent()
-
-        webTestClient.post()
-            .uri("/ws")
-            .header("SOAPAction", "\"UnknownAction\"")
-            .contentType(MediaType.TEXT_XML)
-            .bodyValue(soapRequest)
-            .exchange()
-            .expectStatus().isNotFound
+        assertEquals(404, soap("/ws", "UnknownAction", "<UnknownAction/>").statusCode())
     }
 
     @Test
     fun `SOAP endpoint with wrong path returns 404`() {
-        val soapRequest = """
-            <soap:Envelope xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
-              <soap:Body>
-                <ListGhosts xmlns="http://org.khorum-oss.com/ghost-book"/>
-              </soap:Body>
-            </soap:Envelope>
-        """.trimIndent()
+        val response = soap("/ws/nonexistent", "ListGhosts", """<ListGhosts xmlns="http://org.khorum-oss.com/ghost-book"/>""")
 
-        webTestClient.post()
-            .uri("/ws/nonexistent")
-            .header("SOAPAction", "\"ListGhosts\"")
-            .contentType(MediaType.TEXT_XML)
-            .bodyValue(soapRequest)
-            .exchange()
-            .expectStatus().isNotFound
+        assertEquals(404, response.statusCode())
     }
 
     @Test
     fun `REST endpoints still work alongside SOAP`() {
-        webTestClient.get()
-            .uri("/haunted-houses/01bd32f5-325f-41d3-8047-4812d197a183")
-            .accept(MediaType.APPLICATION_JSON)
-            .exchange()
-            .expectStatus().isOk
-            .expectBody()
-            .jsonPath("$.id").isEqualTo("01bd32f5-325f-41d3-8047-4812d197a183")
-            .jsonPath("$.address.city").isEqualTo("Amityville")
+        val response = server.get("/haunted-houses/01bd32f5-325f-41d3-8047-4812d197a183")
+
+        assertEquals(200, response.statusCode())
+        assertEquals("Amityville", json(response.body())["address"]["city"].asString())
     }
 }

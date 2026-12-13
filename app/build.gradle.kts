@@ -1,15 +1,12 @@
 import com.vanniktech.maven.publish.JavadocJar
 import com.vanniktech.maven.publish.KotlinJvm
 import com.vanniktech.maven.publish.SourcesJar
-import org.jetbrains.kotlin.gradle.tasks.KotlinCompile
 
 val spektrVersion: String by rootProject.extra
 
 plugins {
     kotlin("jvm")
-    kotlin("plugin.spring")
-    id("org.springframework.boot")
-    id("io.spring.dependency-management")
+    application
     id("org.jetbrains.dokka")
     id("org.jetbrains.dokka-javadoc")
     id("com.vanniktech.maven.publish")
@@ -19,45 +16,25 @@ plugins {
 
 version = spektrVersion
 
+val spektrMainClass = "org.khorum.oss.spektr.SpektrApplicationKt"
+
 dependencies {
     implementation(libs.spektr.dsl)
-    implementation(libs.spring.boot.starter.actuator)
-    implementation(libs.spring.boot.starter.webflux)
-    implementation(libs.spring.boot.starter.webservices)
-    implementation(libs.reactor.kotlin.extensions)
-    implementation(libs.kotlin.reflect)
-    implementation(libs.kotlinx.coroutines.reactor)
-    implementation(libs.kotlin.scripting.jsr223)
-    implementation(libs.kotlin.compiler.embeddable)
-    implementation(libs.kotlin.scripting.jvm.host)
+    implementation(libs.jetty.server)
+    implementation(libs.jetty.http2.server)
+    implementation(platform(libs.jackson.bom))
     implementation(libs.jackson.module.kotlin)
-
-    annotationProcessor(libs.spring.boot.configuration.processor)
-
-    testImplementation(libs.spring.boot.starter.actuator.test)
-    testImplementation(libs.spring.boot.starter.webflux.test)
-    testImplementation(libs.spring.boot.starter.webservices.test)
-    testImplementation(libs.mockito.kotlin)
-    testImplementation(libs.reactor.test)
+    implementation(libs.kotlin.reflect)
+    implementation(libs.snakeyaml.engine)
+    runtimeOnly(libs.logback.classic)
 }
 
-val compileKotlin: KotlinCompile by tasks
-
-compileKotlin.compilerOptions {
-    freeCompilerArgs.set(listOf("-Xannotation-default-target=param-property"))
+application {
+    mainClass.set(spektrMainClass)
 }
 
-
-// Maven Central publishes the plain library jar as the main artifact; the runnable
-// Spring Boot jar keeps a "boot" classifier so the two don't write the same file.
-// The container image (jib below) is still the way to run Spektr.
-tasks.jar {
-    archiveClassifier.set("")
-}
-
-tasks.bootJar {
-    archiveClassifier.set("boot")
-}
+// Maven Central publishes the plain library jar. The container image (jib below) and the
+// application distribution (installDist, used by the Dockerfile) are the ways to run Spektr.
 
 mavenPublishing {
     configure(
@@ -138,6 +115,7 @@ jib {
         }
     }
     container {
+        mainClass = spektrMainClass
         // Run as the base image's unprivileged "nobody" user. Mounted JAR directories only need to be readable;
         // uploads (when the admin API is on) go to java.io.tmpdir, which that user can write.
         user = "65534:65534"

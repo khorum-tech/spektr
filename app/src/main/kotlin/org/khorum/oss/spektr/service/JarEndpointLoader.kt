@@ -1,6 +1,5 @@
 package org.khorum.oss.spektr.service
 
-import jakarta.annotation.PostConstruct
 import org.khorum.oss.spektr.admin.AdminPaths
 import org.khorum.oss.spektr.config.SpektrProperties
 import org.khorum.oss.spektr.dsl.EndpointModule
@@ -8,9 +7,9 @@ import org.khorum.oss.spektr.dsl.rest.RestEndpointDefinition
 import org.khorum.oss.spektr.dsl.rest.RestEndpointRegistry
 import org.khorum.oss.spektr.dsl.soap.SoapEndpointDefinition
 import org.khorum.oss.spektr.dsl.soap.SoapEndpointRegistry
+import org.khorum.oss.spektr.http.PathPattern
+import org.khorum.oss.spektr.http.PathPatternException
 import org.khorum.oss.spektr.utils.Loggable
-import org.springframework.beans.factory.annotation.Value
-import org.springframework.stereotype.Component
 import java.io.IOException
 import java.net.URLClassLoader
 import java.nio.file.Path
@@ -37,9 +36,7 @@ class InvalidEndpointJarException(message: String, cause: Throwable? = null) : R
  * time: each builds a new class loader and both registries first, and only publishes them, REST and
  * SOAP together, once every module configured without an error.
  */
-@Component
 class JarEndpointLoader(
-    @Value("\${endpoint-jars.dir}")
     private val jarDir: String,
     private val catalog: EndpointCatalog,
     private val properties: SpektrProperties = SpektrProperties()
@@ -55,7 +52,7 @@ class JarEndpointLoader(
         val alreadyLoaded: Boolean = false
     )
 
-    @PostConstruct
+    /** The startup load: a set of JARs that can't be loaded leaves Spektr serving no endpoints. */
     fun init() {
         try {
             reloadAll()
@@ -156,20 +153,31 @@ class JarEndpointLoader(
         }
     }
 
-    private fun servable(endpoints: List<RestEndpointDefinition>): List<RestEndpointDefinition> {
+    private fun servable(endpoints: List<RestEndpointDefinition>): List<RestRoute> {
         val (reserved, kept) = endpoints.partition { AdminPaths.isReserved(it.path) }
         reserved.forEach { log.warn("Skipping REST {} {}: {}", it.method, it.path, RESERVED_NOTE) }
         kept.groupBy { "${it.method} ${it.path}" }.filterValues { it.size > 1 }.keys
             .forEach { log.warn("REST {} is declared more than once; the first one loaded is served", it) }
-        return kept
+        return kept.mapNotNull { endpoint ->
+            compiled(endpoint.path, "REST ${endpoint.method}")?.let { RestRoute(endpoint, it) }
+        }
     }
 
-    private fun servableSoap(endpoints: List<SoapEndpointDefinition>): List<SoapEndpointDefinition> {
+    private fun servableSoap(endpoints: List<SoapEndpointDefinition>): List<SoapRoute> {
         val (reserved, kept) = endpoints.partition { AdminPaths.isReserved(it.path) }
         reserved.forEach { log.warn("Skipping SOAP {} ({}): {}", it.path, it.soapAction, RESERVED_NOTE) }
         kept.groupBy { "${it.path} ${it.soapAction}" }.filterValues { it.size > 1 }.keys
             .forEach { log.warn("SOAP {} is declared more than once; the first one loaded is served", it) }
-        return kept
+        return kept.mapNotNull { endpoint ->
+            compiled(endpoint.path, "SOAP")?.let { SoapRoute(endpoint, it) }
+        }
+    }
+
+    private fun compiled(path: String, kind: String): PathPattern? = try {
+        PathPattern.compile(path)
+    } catch (e: PathPatternException) {
+        log.warn("Skipping {} {}: {}", kind, path, e.message)
+        null
     }
 
     private fun loadModules(loader: ClassLoader): List<EndpointModule> =
@@ -202,8 +210,8 @@ class JarEndpointLoader(
     }
 
     private fun logEndpoints(generation: EndpointGeneration) {
-        generation.rest.forEach { log.info("  REST {} {}", it.method, it.path) }
-        generation.soap.forEach { log.info("  SOAP POST {} (SOAPAction: {})", it.path, it.soapAction) }
+        generation.rest.forEach { log.info("  REST {}", it.label) }
+        generation.soap.forEach { log.info("  SOAP POST {} (SOAPAction: {})", it.definition.path, it.definition.soapAction) }
     }
 
     companion object {

@@ -5,14 +5,7 @@ import org.khorum.oss.spektr.service.EndpointLoadException
 import org.khorum.oss.spektr.service.InvalidEndpointJarException
 import org.khorum.oss.spektr.service.JarEndpointLoader
 import org.khorum.oss.spektr.utils.Loggable
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty
-import org.springframework.core.io.buffer.DataBuffer
-import org.springframework.core.io.buffer.DataBufferUtils
-import org.springframework.http.codec.multipart.FilePart
-import org.springframework.stereotype.Service
-import reactor.core.publisher.Flux
-import reactor.core.publisher.Mono
-import reactor.core.scheduler.Schedulers
+import java.io.InputStream
 import java.io.IOException
 import java.io.OutputStream
 import java.nio.file.AtomicMoveNotSupportedException
@@ -24,7 +17,6 @@ import java.security.DigestInputStream
 import java.security.MessageDigest
 import java.util.HexFormat
 import java.util.UUID
-import java.util.concurrent.atomic.AtomicLong
 
 /** Thrown when an upload is larger than `spektr.admin.max-upload-size`. */
 class UploadTooLargeException(val limitBytes: Long) : RuntimeException("The upload is larger than $limitBytes bytes")
@@ -39,37 +31,40 @@ class UploadTooLargeException(val limitBytes: Long) : RuntimeException("The uplo
  * endpoints twice. A JAR that fails any step is deleted and the endpoints being served stay as
  * they were.
  */
-@Service
-@ConditionalOnProperty(name = ["spektr.admin.enabled"], havingValue = "true")
 class JarUploadService(
     properties: SpektrProperties,
     private val loader: JarEndpointLoader
 ) : Loggable {
     private val admin = properties.admin
-    private val maxBytes = admin.maxUploadSize.toBytes()
+    private val maxBytes = admin.maxUploadSize.bytes
 
     init {
         Files.createDirectories(admin.stagingDir)
         Files.createDirectories(admin.jarsDir)
     }
 
-    fun upload(part: FilePart): Mono<JarEndpointLoader.LoadResult> {
+    /** Stores, checks and loads the JAR read from [content]. [content] is read to the end but not closed. */
+    fun upload(content: InputStream): JarEndpointLoader.LoadResult {
         val staged = admin.stagingDir.resolve("${UUID.randomUUID()}.jar")
-        return DataBufferUtils.write(limited(part.content()), staged, StandardOpenOption.CREATE_NEW, StandardOpenOption.WRITE)
-            .then(Mono.fromCallable { promote(staged) }.subscribeOn(Schedulers.boundedElastic()))
-            // Remove the staged file before the error reaches the caller. A promoted file was already moved.
-            .onErrorResume { error -> Mono.fromCallable { deleteQuietly(staged) }.then(Mono.error(error)) }
-            .doOnCancel { deleteQuietly(staged) }
+        try {
+            write(content, staged)
+            return promote(staged)
+        } finally {
+            // A promoted file was already moved away; anything left in staging is removed.
+            deleteQuietly(staged)
+        }
     }
 
-    private fun limited(content: Flux<DataBuffer>): Flux<DataBuffer> {
-        val written = AtomicLong()
-        return content.handle { buffer, sink ->
-            if (written.addAndGet(buffer.readableByteCount().toLong()) > maxBytes) {
-                DataBufferUtils.release(buffer)
-                sink.error(UploadTooLargeException(maxBytes))
-            } else {
-                sink.next(buffer)
+    private fun write(content: InputStream, target: Path) {
+        Files.newOutputStream(target, StandardOpenOption.CREATE_NEW).use { out ->
+            val buffer = ByteArray(BUFFER_SIZE)
+            var written = 0L
+            while (true) {
+                val read = content.read(buffer)
+                if (read < 0) break
+                written += read
+                if (written > maxBytes) throw UploadTooLargeException(maxBytes)
+                out.write(buffer, 0, read)
             }
         }
     }
@@ -120,5 +115,6 @@ class JarUploadService(
     companion object {
         // 32 hex characters (128 bits) keep names short while different JARs never share one in practice.
         private const val HASH_NAME_LENGTH = 32
+        private const val BUFFER_SIZE = 64 * 1024
     }
 }

@@ -1,8 +1,8 @@
 plugins {
 	alias(libs.plugins.kotlin.jvm)
-	alias(libs.plugins.kotlin.spring)
-	alias(libs.plugins.spring.boot)
-	alias(libs.plugins.spring.dependency.management)
+	alias(libs.plugins.kotlin.spring) apply false
+	alias(libs.plugins.spring.boot) apply false
+	alias(libs.plugins.spring.dependency.management) apply false
 	alias(libs.plugins.detekt)
 	alias(libs.plugins.dokka) apply false
 	alias(libs.plugins.dokka.javadoc) apply false
@@ -17,8 +17,6 @@ group = "org.khorum.oss"
 
 extra["spektrVersion"] = file("app/VERSION").readText().trim()
 
-// Root project is not a Spring Boot application
-tasks.bootJar { enabled = false }
 tasks.jar { enabled = false }
 
 repositories {
@@ -27,12 +25,17 @@ repositories {
 
 subprojects {
 	apply(plugin = "kotlin")
-	apply(plugin = "org.jetbrains.kotlin.plugin.spring")
-	apply(plugin = "org.springframework.boot")
-	apply(plugin = "io.spring.dependency-management")
 
-	// Override jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
-	ext["jackson-bom.version"] = rootProject.libs.versions.jackson.bom.get()
+	// Only the example apps are Spring Boot applications; the Spektr app runs on its own Jetty server.
+	val springExample = path.startsWith(":examples")
+	if (springExample) {
+		apply(plugin = "org.jetbrains.kotlin.plugin.spring")
+		apply(plugin = "org.springframework.boot")
+		apply(plugin = "io.spring.dependency-management")
+
+		// Override jackson-bom to fix GHSA-72hv-8253-57qq (async parser DoS)
+		ext["jackson-bom.version"] = rootProject.libs.versions.jackson.bom.get()
+	}
 
 	repositories {
 		mavenCentral()
@@ -40,6 +43,11 @@ subprojects {
 
 	// Shared by every module, so the module build files don't repeat them.
 	dependencies {
+		if (!springExample) {
+			// The examples get these versions from the Spring Boot BOM.
+			testImplementation(platform(rootProject.libs.junit.bom))
+			testImplementation(platform(rootProject.libs.kotlinx.coroutines.bom))
+		}
 		implementation(rootProject.libs.kotlin.logging)
 
 		testImplementation(rootProject.libs.kotlin.test.junit5)
