@@ -153,13 +153,8 @@ jobs:
           docker pull "$IMAGE@$DIGEST"
           docker tag "$IMAGE@$DIGEST" spektr:local
 
-      - name: Build test-api JARs
-        run: |
-          ./gradlew :examples:haunted-house-tracker:test-api:jar \
-                    :examples:ghost-book:test-api:jar
-
-      - name: Run example tests against the pushed image
-        run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
+      - name: Run quickstart tests against the pushed image
+        run: ./gradlew :examples:quickstart:test -PquickstartTests --no-daemon
 
   publish:
     needs: [ verify-tag, docker-smoke ]

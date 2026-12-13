@@ -58,13 +58,10 @@ jobs:
           fail-on-pkg-types: library
           fail-on-fixable-only: 'true'
 
-      - name: Build test-api JARs
-        run: |
-          ./gradlew :examples:haunted-house-tracker:test-api:jar \
-                    :examples:ghost-book:test-api:jar
-
-      - name: Run haunted-house-tracker tests
-        run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
+      # A plain consumer of spektr-test, run against the image built above.
+      # The full sample apps run in khorum-tech/spektr-examples, nightly against main.
+      - name: Run quickstart tests
+        run: ./gradlew :examples:quickstart:test -PquickstartTests --no-daemon
 
   # Builds the Maven Central publication locally (unsigned, nothing uploaded)
   # so a broken POM or missing jar shows up here instead of on a release tag.

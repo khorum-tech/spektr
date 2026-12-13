@@ -14,15 +14,8 @@ COPY gradle.properties .
 COPY app/build.gradle.kts app/
 COPY app/VERSION app/
 
-# Create stub modules required by settings.gradle.kts (we only build app)
-RUN mkdir -p examples examples/common examples/ghost-book examples/ghost-book/test-api \
-    examples/haunted-house-tracker examples/haunted-house-tracker/test-api && \
-    printf 'tasks.bootJar { enabled = false }\ntasks.jar { enabled = true }\n' > examples/build.gradle.kts && \
-    printf 'tasks.bootJar { enabled = false }\ntasks.jar { enabled = true }\n' > examples/common/build.gradle.kts && \
-    printf 'tasks.bootJar { enabled = false }\n' > examples/ghost-book/build.gradle.kts && \
-    touch examples/ghost-book/test-api/build.gradle.kts && \
-    printf 'tasks.bootJar { enabled = false }\n' > examples/haunted-house-tracker/build.gradle.kts && \
-    touch examples/haunted-house-tracker/test-api/build.gradle.kts
+# Create a stub for the quickstart example module named in settings.gradle.kts (we only build app)
+RUN mkdir -p examples/quickstart && touch examples/quickstart/build.gradle.kts
 
 # Download dependencies (cached layer)
 RUN chmod +x gradlew && ./gradlew :app:dependencies --no-daemon || true

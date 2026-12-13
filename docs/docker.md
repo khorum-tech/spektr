@@ -41,61 +41,29 @@ docker run -p 8080:8080 \
 
 ## Docker Compose
 
-The `examples/docker` folder contains a ready-to-use Docker Compose setup.
-
-### docker-compose.yml
-
 ```yaml
 services:
   spektr:
-    build:
-      context: ../..
-      dockerfile: Dockerfile
-    image: spektr:local
+    image: khorum/spektr:latest
     container_name: spektr-app
     ports:
       - "8083:8080"
     environment:
-      - JAVA_OPTS=-Xmx512m -Xms256m
       - ENDPOINT_JARS_DIR=/app/endpoint-jars
       - SPEKTR_REST_ENABLED=true
       - SPEKTR_SOAP_ENABLED=true
     volumes:
       - ./endpoint-jars:/app/endpoint-jars:ro
-    healthcheck:
-      test: ["CMD", "wget", "-q", "--spider", "http://localhost:8080/actuator/health"]
-      interval: 10s
-      timeout: 5s
-      retries: 3
-      start_period: 30s
 ```
-
-### Running
 
 ```bash
-cd examples/docker
-
-# Start (builds image if needed)
-docker compose up -d
-
-# View logs
-docker logs -f spektr-app
-
-# Stop
-docker compose down
+docker compose up -d       # start
+docker logs -f spektr-app  # follow the logs
+docker compose down        # stop
 ```
 
-### Rebuilding
-
-After changing endpoint JARs or the Spektr source:
-
-```bash
-# Rebuild test-api JARs (auto-copies to endpoint-jars folder)
-./gradlew :examples:haunted-house-tracker:test-api:jar
-
-# Restart container to pick up changes
-docker compose restart
-```
+After you rebuild an endpoint JAR, run `docker compose restart` to load it.
+[spektr-examples](https://github.com/khorum-tech/spektr-examples) has a working setup in `spring/docker`.
 
 ## Environment Variables
 
@@ -194,6 +162,6 @@ The container runs as uid 65534, not root. Make the mounted JARs world-readable,
 
 ### Changes not reflected
 
-1. Rebuild the JAR: `./gradlew :examples:haunted-house-tracker:test-api:jar`
+1. Rebuild the endpoint JAR
 2. Restart the container: `docker compose restart`
 3. Or, with the admin API turned on, call `POST /_spektr/admin/endpoints/reload` with the bearer token

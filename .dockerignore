@@ -6,6 +6,9 @@ build/
 # Modules not needed in container
 examples/
 
+# Endpoint JAR fixtures for the app's tests
+app/src/test/endpoint-jars/
+
 # IDE files
 .idea/
 *.iml

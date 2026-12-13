@@ -1,15 +1,11 @@
 plugins {
 	alias(libs.plugins.kotlin.jvm)
-	alias(libs.plugins.kotlin.spring) apply false
-	alias(libs.plugins.spring.boot) apply false
-	alias(libs.plugins.spring.dependency.management) apply false
 	alias(libs.plugins.detekt)
 	alias(libs.plugins.dokka) apply false
 	alias(libs.plugins.dokka.javadoc) apply false
 	alias(libs.plugins.kover)
 	alias(libs.plugins.sonarqube)
 	alias(libs.plugins.maven.publish) apply false
-	alias(libs.plugins.spektr) apply false
 	alias(libs.plugins.jib) apply false
 }
 
@@ -26,28 +22,14 @@ repositories {
 subprojects {
 	apply(plugin = "kotlin")
 
-	// Only the example apps are Spring Boot applications; the Spektr app runs on its own Jetty server.
-	val springExample = path.startsWith(":examples")
-	if (springExample) {
-		apply(plugin = "org.jetbrains.kotlin.plugin.spring")
-		apply(plugin = "org.springframework.boot")
-		apply(plugin = "io.spring.dependency-management")
-
-		// Keep the examples on the same Jackson line as the app (version in gradle/libs.versions.toml).
-		ext["jackson-bom.version"] = rootProject.libs.versions.jackson.get()
-	}
-
 	repositories {
 		mavenCentral()
 	}
 
 	// Shared by every module, so the module build files don't repeat them.
 	dependencies {
-		if (!springExample) {
-			// The examples get these versions from the Spring Boot BOM.
-			testImplementation(platform(rootProject.libs.junit.bom))
-			testImplementation(platform(rootProject.libs.kotlinx.coroutines.bom))
-		}
+		testImplementation(platform(rootProject.libs.junit.bom))
+		testImplementation(platform(rootProject.libs.kotlinx.coroutines.bom))
 		implementation(rootProject.libs.kotlin.logging)
 
 		testImplementation(rootProject.libs.kotlin.test.junit5)
@@ -83,7 +65,7 @@ sonar {
 		property("sonar.host.url", "https://sonarcloud.io")
 		property("sonar.coverage.jacoco.xmlReportPaths",
 			"${layout.buildDirectory.get()}/reports/kover/report.xml")
-		// The examples are sample apps with no unit tests, so they are left out of coverage.
+		// The quickstart example is a consumer check, not app code, so it is left out of coverage.
 		property("sonar.coverage.exclusions", "examples/**")
 	}
 }
