@@ -30,7 +30,7 @@ class SoapEndpointIntegrationTest {
 
     @Test
     fun `SOAP endpoint returns correct response for ListGhosts action`() {
-        val response = soap("/ws", "ListGhosts", """<ListGhosts xmlns="http://org.khorum-oss.com/ghost-book"/>""")
+        val response = soap("/ws", "ListGhosts", """<ListGhosts xmlns="https://org.khorum-oss.com/ghost-book"/>""")
 
         assertEquals(200, response.statusCode())
         assertTrue(response.headers().firstValue("Content-Type").get().startsWith("text/xml"))
@@ -42,7 +42,7 @@ class SoapEndpointIntegrationTest {
     fun `SOAP endpoint returns correct response for GetGhost action`() {
         val response = soap(
             "/ws", "GetGhost",
-            """<GetGhost xmlns="http://org.khorum-oss.com/ghost-book"><type>OBAKE</type></GetGhost>"""
+            """<GetGhost xmlns="https://org.khorum-oss.com/ghost-book"><type>OBAKE</type></GetGhost>"""
         )
 
         assertEquals(200, response.statusCode())
@@ -59,7 +59,7 @@ class SoapEndpointIntegrationTest {
 
     @Test
     fun `SOAP endpoint with wrong path returns 404`() {
-        val response = soap("/ws/nonexistent", "ListGhosts", """<ListGhosts xmlns="http://org.khorum-oss.com/ghost-book"/>""")
+        val response = soap("/ws/nonexistent", "ListGhosts", """<ListGhosts xmlns="https://org.khorum-oss.com/ghost-book"/>""")
 
         assertEquals(404, response.statusCode())
     }

@@ -14,7 +14,7 @@ Perfect for creating mock servers and test fixtures.
 ## Documentation
 
 See the [docs folder](docs/README.md) for detailed documentation:
-- [Examples Overview](docs/examples.md) - Guide to the example applications
+- [Examples](docs/examples.md) - The sample apps in spektr-examples and the quickstart here
 - [Testing with Testcontainers](docs/testing.md) - Using Spektr as a mock service in tests
 - [Docker Setup](docs/docker.md) - Running Spektr in Docker
 
@@ -249,8 +249,8 @@ The published image is built with Jib. To build the same image into your local D
 ./gradlew :app:jibDockerBuild -Djib.to.image=spektr:local -Djib.from.platforms=linux/amd64
 ```
 
-(Use `linux/arm64` on Apple silicon.) The `Dockerfile` remains for `docker compose` in
-`examples/docker`, but CI and releases test the Jib image.
+(Use `linux/arm64` on Apple silicon.) The `Dockerfile` remains for building with plain Docker, but CI and
+releases test the Jib image.
 
 ### Run with custom configuration
 
@@ -600,10 +600,10 @@ See [Testing with Testcontainers](docs/testing.md) for full documentation.
 ./gradlew test
 ```
 
-### Run locally with the example endpoints
+### Run locally with your own endpoint JARs
 
 ```shell
-./gradlew :app:run --args='--endpoint-jars.dir=../examples/docker/endpoint-jars'
+./gradlew :app:run --args='--endpoint-jars.dir=/path/to/endpoint-jars'
 ```
 
 ## License

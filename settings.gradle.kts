@@ -2,12 +2,9 @@ rootProject.name = "spektr"
 
 include(
     "app",
-    "examples",
-    "examples:ghost-book",
-    "examples:ghost-book:test-api",
-    "examples:haunted-house-tracker",
-    "examples:haunted-house-tracker:test-api",
-    "examples:common"
+    // A minimal consumer of the published spektr-test, run against the image built from this
+    // repository. The full sample apps live in khorum-tech/spektr-examples.
+    "examples:quickstart"
 )
 
 pluginManagement {

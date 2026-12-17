@@ -9,8 +9,11 @@ import java.util.zip.ZipFile
 
 /** Builds small JARs for loader and upload tests. */
 object TestJars {
-    /** The example endpoint JARs the app tests load. */
-    val exampleJarDir: Path = Path.of("../examples/docker/endpoint-jars")
+    /**
+     * The endpoint JARs the app tests load: the ghost-book and haunted-house-tracker mocks from
+     * khorum-tech/spektr-examples, kept here as fixtures.
+     */
+    val exampleJarDir: Path = Path.of("src/test/endpoint-jars")
 
     val exampleJar: Path
         get() = Files.list(exampleJarDir).use { files ->
