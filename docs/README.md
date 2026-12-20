@@ -4,7 +4,7 @@ This folder contains documentation for Spektr and its example applications.
 
 ## Contents
 
-- [Examples Overview](examples.md) - Guide to the example applications
+- [Examples](examples.md) - The sample apps in spektr-examples and the quickstart here
 - [Testing with Testcontainers](testing.md) - How to use Spektr as a mock service in tests
 - [Docker Setup](docker.md) - Running Spektr in Docker
 

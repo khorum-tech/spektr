@@ -13,14 +13,14 @@ concurrency:
 
 jobs:
   build-check:
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-build.yml@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
     with:
       java-version: '21'
       build-tasks: 'classes testClasses'
 
   test-app:
     needs: build-check
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-unit-tests.yml@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
     permissions:
       contents: read
       pull-requests: write
@@ -50,7 +50,7 @@ jobs:
       # Blocks the PR when a jar in the image has a Critical or High finding with a fix available.
       # Base-image packages are reported but don't fail the PR: the distroless base is updated separately.
       - name: Scan Spektr image
-        uses: khorum-tech/public-cicd/.github/actions/trivy-image-scan@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+        uses: khorum-tech/public-cicd/.github/actions/trivy-image-scan@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
         with:
           image-ref: spektr:local
           report-name: trivy-spektr-pr
@@ -58,13 +58,10 @@ jobs:
           fail-on-pkg-types: library
           fail-on-fixable-only: 'true'
 
-      - name: Build test-api JARs
-        run: |
-          ./gradlew :examples:haunted-house-tracker:test-api:jar \
-                    :examples:ghost-book:test-api:jar
-
-      - name: Run haunted-house-tracker tests
-        run: ./gradlew :examples:haunted-house-tracker:test :examples:ghost-book:test
+      # A plain consumer of spektr-test, run against the image built above.
+      # The full sample apps run in khorum-tech/spektr-examples, nightly against main.
+      - name: Run quickstart tests
+        run: ./gradlew :examples:quickstart:test -PquickstartTests --no-daemon
 
   # Builds the Maven Central publication locally (unsigned, nothing uploaded)
   # so a broken POM or missing jar shows up here instead of on a release tag.
@@ -73,7 +70,7 @@ jobs:
     needs: build-check
     permissions:
       contents: read
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-maven-central-publish.yml@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
     with:
       mode: dry-run
       module: ':app'
@@ -103,7 +100,7 @@ jobs:
 
   detekt-check:
     needs: build-check
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-detekt.yml@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
     with:
       java-version: '21'
 
@@ -111,7 +108,7 @@ jobs:
   coverage-and-sonar:
     name: Coverage Upload & SonarCloud
     needs: test-app
-    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/gradle-coverage-upload.yml@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
     with:
       sonar-enabled: true
     secrets:
@@ -127,7 +124,7 @@ jobs:
       - detekt-check
       - coverage-and-sonar
     if: always()
-    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@de015de9ef14862410583e2d7b61949f0f74e0ba # public-cicd main (PR 10 merge)
+    uses: khorum-tech/public-cicd/.github/workflows/notify-discord.yml@a33e971510f57ddbf7d88eddbda1dd8026152e08 # public-cicd main (PR 13 merge)
     with:
       runs-on: ubuntu-latest
       workflow_name: ${{ github.workflow }}
