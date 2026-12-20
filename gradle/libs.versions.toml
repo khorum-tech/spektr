@@ -7,7 +7,7 @@ kover = "0.9.11"
 sonarqube = "7.6.0.18749"
 maven-publish = "0.37.0"
 jib = "3.5.5"
-spektr-dsl = "1.1.1"
+spektr-dsl = "1.1.2"
 spektr-test = "1.2.0"
 # The one Jackson line (3.x, tools.jackson) for the app.
 # 3.3.0 or later keeps the jackson-core and jackson-databind findings out of the image scan.

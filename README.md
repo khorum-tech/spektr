@@ -73,11 +73,11 @@ Use the [spektr-gradle-plugin](https://github.com/khorum-oss/spektr-gradle-plugi
 
 ```kotlin
 plugins {
-    id("org.khorum.oss.plugins.open.spektr") version "1.1.1"
+    id("org.khorum.oss.plugins.open.spektr") version "1.1.2"
 }
 
 dependencies {
-    compileOnly("org.khorum.oss.spektr:spektr-dsl:1.1.1")
+    compileOnly("org.khorum.oss.spektr:spektr-dsl:1.1.2")
 }
 
 spektr {
